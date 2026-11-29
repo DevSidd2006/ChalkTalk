@@ -300,3 +300,5 @@ Before submission or live demo on **Vercel (`bom1`)**:
 - [ ] **Ambiguity & Noise:** Say *"Speed badhao"* $\rightarrow$ asks *"Speed kitni badhani hai?"* with **zero** trajectory mutation.
 - [ ] **Barge-In & Fallback:** Tap Mic mid-TTS (narration stops immediately); block mic permission (typed command bar completes full workflow seamlessly).
 - [ ] **Privacy & Deployment:** `Clear Session` wipes all state; Vercel `bom1` logs contain zero audio/transcript payloads; HTTPS mic permissions succeed on Android Chrome & iOS Safari.
+
+.
