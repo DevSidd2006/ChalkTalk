@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { ChalkboardCanvasProps, TrajectoryPoint, SimulationRun } from '../contracts/chalktalk';
 import { roundTo } from '../engine/projectile';
 
+const SHOW_BOARD_LABELS = false;
+
 export function getNiceTickInterval(maxVal: number, targetTicks: number = 5): number {
   if (maxVal <= 0) return 10;
   const roughInterval = maxVal / targetTicks;
@@ -76,6 +78,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
   comparisonRun,
   learningLevel,
   animateTrigger,
+  concept,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -104,8 +107,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       const rect = container.getBoundingClientRect();
       const w = Math.floor(rect.width);
       if (w > 0) {
-        // Enforce 16:9 or clamped height ratio
-        const h = Math.floor(Math.min(Math.max(w * 0.52, 280), 480));
+        const h = Math.floor(Math.max(280, rect.height || w * 0.52));
         setCanvasDimensions({ width: w, height: h });
       }
     };
@@ -158,7 +160,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     ctx.scale(dpr, dpr);
 
     // 1. Draw Chalkboard Background
-    ctx.fillStyle = '#16241d'; // deep slate blackboard green
+    ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, width, height);
 
     // Subtle chalk dust specks
@@ -172,17 +174,8 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     ctx.lineWidth = 2;
     ctx.strokeRect(6, 6, width - 12, height - 12);
 
-    // If no simulation yet
+    // Keep the board blank until a visual lesson starts.
     if (!baselineRun && !comparisonRun) {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-      ctx.font = '15px "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(
-        'Tap the microphone or say: "Ball ko 45 degree par throw karke trajectory dikhao"',
-        width / 2,
-        height / 2
-      );
       ctx.restore();
       return;
     }
@@ -229,7 +222,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     const originY = toCanvasY(0);
 
     // 3. Adaptive Chalk Grid Lines
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.09)';
     ctx.lineWidth = 1;
 
     // Y ticks (height)
@@ -247,7 +240,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
         ctx.font = '11px monospace';
         ctx.textAlign = 'right';
-        ctx.fillText(`${yVal}m`, paddingLeft - 8, cy + 3);
+        if (SHOW_BOARD_LABELS) ctx.fillText(`${yVal}m`, paddingLeft - 8, cy + 3);
       }
     }
 
@@ -266,12 +259,12 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
         ctx.font = '11px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`${xVal}m`, cx, originY + 16);
+        if (SHOW_BOARD_LABELS) ctx.fillText(`${xVal}m`, cx, originY + 16);
       }
     }
 
     // Solid X & Y Chalk Axes
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.65)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     // Y-axis
@@ -289,18 +282,26 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
     ctx.font = '12px "Segoe UI", sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(
+    if (SHOW_BOARD_LABELS) ctx.fillText(
       learningLevel === '4_7' ? 'Height / Uunchai' : 'Height (m)',
       originX - 10,
       paddingTop - 2
     );
 
     ctx.textAlign = 'right';
-    ctx.fillText(
+    if (SHOW_BOARD_LABELS) ctx.fillText(
       learningLevel === '4_7' ? 'Distance / Doori →' : 'Range X (m) →',
       width - paddingRight,
       originY + 32
     );
+
+    const toRgba = (hex: string, alpha: number) => {
+      const cleaned = hex.replace('#', '');
+      const r = parseInt(cleaned.slice(0, 2), 16);
+      const g = parseInt(cleaned.slice(2, 4), 16);
+      const b = parseInt(cleaned.slice(4, 6), 16);
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    };
 
     // Trajectory curve renderer
     const drawTrajectoryCurve = (
@@ -338,7 +339,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
 
       // Vertical dashed drop-line from peak
       ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = color.replace('1)', '0.5)').replace(')', ', 0.5)');
+      ctx.strokeStyle = toRgba(color, 0.5);
       ctx.beginPath();
       ctx.moveTo(peakX, peakY);
       ctx.lineTo(peakX, originY);
@@ -362,15 +363,17 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       ctx.font = '11px "Segoe UI", monospace';
       ctx.textAlign = 'center';
       if (learningLevel === '8_12') {
-        ctx.fillText(`H=${roundTo(run.max_height_m, 1)}m`, peakX, peakY - 8);
-        ctx.fillText(`R=${roundTo(run.range_m, 1)}m`, landX, originY + 16);
+        if (SHOW_BOARD_LABELS) ctx.fillText(`H=${roundTo(run.max_height_m, 1)}m`, peakX, peakY - 8);
+        if (SHOW_BOARD_LABELS) ctx.fillText(`R=${roundTo(run.range_m, 1)}m`, landX, originY + 16);
       } else {
-        if (isComparison) {
-          ctx.fillText('Higher!', peakX, peakY - 8);
-          ctx.fillText('Farther!', landX, originY + 16);
+        if (isComparison && baselineRun) {
+          const hDiff = run.max_height_m - baselineRun.max_height_m;
+          const rDiff = run.range_m - baselineRun.range_m;
+          if (SHOW_BOARD_LABELS) ctx.fillText(Math.abs(hDiff) < 0.05 ? 'Same' : hDiff > 0 ? 'Higher!' : 'Lower!', peakX, peakY - 8);
+          if (SHOW_BOARD_LABELS) ctx.fillText(Math.abs(rDiff) < 0.05 ? 'Same' : rDiff > 0 ? 'Farther!' : 'Closer!', landX, originY + 16);
         } else {
-          ctx.fillText('Peak', peakX, peakY - 8);
-          ctx.fillText('Landing', landX, originY + 16);
+          if (SHOW_BOARD_LABELS) ctx.fillText('Peak', peakX, peakY - 8);
+          if (SHOW_BOARD_LABELS) ctx.fillText('Landing', landX, originY + 16);
         }
       }
 
@@ -404,13 +407,13 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         const ballColor = comparisonRun ? '#fbbf24' : '#60a5fa';
 
         // Outer glow
-        ctx.fillStyle = ballColor.replace(')', ', 0.35)');
+        ctx.fillStyle = toRgba(ballColor, 0.35);
         ctx.beginPath();
         ctx.arc(ballX, ballY, 9, 0, Math.PI * 2);
         ctx.fill();
 
         // Inner solid ball
-        ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = '#0f172a';
         ctx.beginPath();
         ctx.arc(ballX, ballY, 5, 0, Math.PI * 2);
         ctx.fill();
@@ -420,7 +423,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         const arrowEndX = ballX + currentPt.vx * vScale;
         const arrowEndY = ballY - currentPt.vy * vScale;
 
-        ctx.strokeStyle = '#ffffff';
+        ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.moveTo(ballX, ballY);
@@ -438,7 +441,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
           ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
           ctx.font = '10px monospace';
           ctx.textAlign = 'left';
-          ctx.fillText(`v=${roundTo(speed, 1)} m/s`, ballX + 10, ballY - 10);
+          if (SHOW_BOARD_LABELS) ctx.fillText(`v=${roundTo(speed, 1)} m/s`, ballX + 10, ballY - 10);
         }
       }
     }
@@ -464,9 +467,9 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       ctx.fillStyle = '#ffffff';
       ctx.font = '11px "Segoe UI", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(
+      if (SHOW_BOARD_LABELS) ctx.fillText(
         comparisonRun
-          ? 'Original (g=9.8)'
+          ? `Original (g=${roundTo(baselineRun.params.gravity_mps2, 1)})`
           : `Original: ${baselineRun.params.speed_mps}m/s, ${baselineRun.params.angle_deg}°`,
         legendX + 10,
         legendY + 8
@@ -482,15 +485,21 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       ctx.fillStyle = '#ffffff';
       ctx.font = '11px "Segoe UI", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(
-        `Modified (g=${comparisonRun.params.gravity_mps2})`,
+      const modLabel =
+        baselineRun && comparisonRun.params.gravity_mps2 !== baselineRun.params.gravity_mps2
+          ? `Modified (g=${roundTo(comparisonRun.params.gravity_mps2, 1)})`
+          : baselineRun && comparisonRun.params.speed_mps !== baselineRun.params.speed_mps
+            ? `Modified (${roundTo(comparisonRun.params.speed_mps, 1)}m/s)`
+            : `Modified (${roundTo(comparisonRun.params.angle_deg, 1)}°)`;
+      if (SHOW_BOARD_LABELS) ctx.fillText(
+        modLabel,
         legendX + 10,
         legendY + 31
       );
     }
 
     ctx.restore();
-  }, [canvasDimensions, baselineRun, comparisonRun, learningLevel, activeRun]);
+  }, [canvasDimensions, baselineRun, comparisonRun, learningLevel, activeRun, concept]);
 
   // 4. Main Animation & Render Loop
   useEffect(() => {
@@ -554,6 +563,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       ref={containerRef}
       style={{
         width: '100%',
+        height: '100%',
         maxWidth: '100%',
         display: 'flex',
         justifyContent: 'center',
@@ -562,7 +572,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         overflow: 'hidden',
         boxShadow: '0 4px 20px rgba(0, 0, 0, 0.4)',
         border: '3px solid #334155',
-        backgroundColor: '#16241d',
+        backgroundColor: '#ffffff',
         position: 'relative',
         boxSizing: 'border-box',
       }}

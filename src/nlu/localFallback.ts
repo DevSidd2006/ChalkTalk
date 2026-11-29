@@ -222,13 +222,13 @@ export function runLocalFallback(input: LocalNluInput): StructuredAction {
   if (UNSUPPORTED_RE.test(text)) {
     return {
       action_type: 'unsupported',
-      concept: 'projectile_motion',
+      concept: 'general',
       learning_level: learningLevel,
       parameters: null,
       delta: null,
       ambiguity: { is_ambiguous: false, field: null, candidates: [], question: null },
       socratic: null,
-      spoken_reply: enforceShortReply('Abhi sirf projectile motion available hai.'),
+      spoken_reply: enforceShortReply('Is topic ke liye voice tutor use karo — text mode abhi physics commands ke liye hai.'),
     };
   }
 

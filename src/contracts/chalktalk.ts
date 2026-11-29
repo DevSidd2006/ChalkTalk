@@ -49,7 +49,7 @@ export interface SocraticResult {
 
 export interface StructuredAction {
   action_type: ActionType;
-  concept: 'projectile_motion';
+  concept: string; // e.g. 'projectile_motion', 'gravitation', or any student concept
   learning_level: LearningLevel;
   parameters: Partial<ProjectileParams> | null;
   delta: ParameterDelta | null;
@@ -107,6 +107,7 @@ export interface ChalkboardCanvasProps {
   comparisonRun: SimulationRun | null;
   learningLevel: LearningLevel;
   animateTrigger: number;
+  concept?: string | null;
 }
 
 export interface VoiceController {

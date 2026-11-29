@@ -56,7 +56,26 @@ export function getGravitySocraticQuestion(level: LearningLevel): string {
   return 'Gravity half karne se maximum height double kyun hui?';
 }
 
-function getParameterQuestion(param: keyof ProjectileParams, level: LearningLevel): string {
+function getParameterQuestion(
+  param: keyof ProjectileParams,
+  level: LearningLevel,
+  language: LanguagePreference = 'hinglish'
+): string {
+  if (language === 'en') {
+    if (param === 'gravity_mps2') {
+      return level === '4_7'
+        ? 'Gravity decreased, so why did the ball go higher?'
+        : 'Why did maximum height double when gravity was halved?';
+    }
+    if (param === 'speed_mps') {
+      return level === '4_7'
+        ? 'Speed changed, so how far will the ball go?'
+        : 'How did changing speed affect the range?';
+    }
+    return level === '4_7'
+      ? 'Angle changed, so how far will the ball go?'
+      : 'How did changing launch angle affect the range?';
+  }
   if (param === 'gravity_mps2') return getGravitySocraticQuestion(level);
   if (param === 'speed_mps') return level === '4_7'
     ? 'Speed badli, toh ball kitni door jayegi?'
@@ -113,7 +132,7 @@ export function simulationReducer(
               (param) => state.baselineRun!.params[param] !== state.comparisonRun!.params[param]
             )
           : null;
-        nextQuestion = getParameterQuestion(changedParam ?? 'gravity_mps2', nextLevel);
+        nextQuestion = getParameterQuestion(changedParam ?? 'gravity_mps2', nextLevel, state.language);
       }
 
       return {
@@ -195,7 +214,7 @@ export function simulationReducer(
         };
       }
 
-      const baseParams = state.baselineRun.params;
+      const baseParams = state.comparisonRun?.params ?? state.baselineRun.params;
       const nextParams = applyDeltaToParams(
         baseParams,
         action.payload.param,
@@ -214,7 +233,7 @@ export function simulationReducer(
 
       const comparisonRun = calculateTrajectory(nextParams, 'comparison');
       const deltas = calculateDeltas(state.baselineRun, comparisonRun);
-      const activeQuestion = getParameterQuestion(action.payload.param, state.learningLevel);
+      const activeQuestion = getParameterQuestion(action.payload.param, state.learningLevel, state.language);
 
       return {
         ...state,
@@ -268,17 +287,18 @@ export function simulationReducer(
             };
           }
 
+          const activeBaseParams = state.comparisonRun?.params ?? state.baselineRun.params;
           let nextParams: ProjectileParams;
           if (struct.delta) {
             nextParams = applyDeltaToParams(
-              state.baselineRun.params,
+              activeBaseParams,
               struct.delta.param,
               struct.delta.operation,
               struct.delta.value
             );
           } else if (struct.parameters) {
             nextParams = {
-              ...state.baselineRun.params,
+              ...activeBaseParams,
               ...struct.parameters,
             };
           } else {
@@ -299,9 +319,11 @@ export function simulationReducer(
           const deltas = calculateDeltas(state.baselineRun, comparisonRun);
           const changedParam = struct.delta?.param ??
             (Object.keys(nextParams) as Array<keyof ProjectileParams>).find(
-              (param) => nextParams[param] !== state.baselineRun!.params[param]
+              (param) => nextParams[param] !== activeBaseParams[param]
             ) ?? 'gravity_mps2';
-          const activeQuestion = getParameterQuestion(changedParam, state.learningLevel);
+          const activeQuestion =
+            struct.socratic?.next_question ??
+            getParameterQuestion(changedParam, state.learningLevel, state.language);
 
           return {
             ...state,

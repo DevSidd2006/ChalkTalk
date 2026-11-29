@@ -1,9 +1,0 @@
-import type { SimulationState } from '../contracts/chalktalk';
-import { getQualitativeComparison, roundTo } from '../engine/projectile';
-export function SimulationDataPanel({ state }: { state: SimulationState }) {
-  const { baselineRun: baseline, comparisonRun: comparison, deltas } = state;
-  const qualitative = baseline && comparison ? getQualitativeComparison(baseline, comparison) : null;
-  return <section className="panel data-panel" aria-label="Simulation data"><div className="section-heading"><div><p className="eyebrow">Compare the motion</p><h2>What changed?</h2></div></div><div className="legend"><span><i className="legend-dot original" /> Original</span><span><i className="legend-dot modified" /> Modified</span></div>
-    {!baseline ? <p className="empty-state">Speak or type a launch command to see a trajectory. Try “Ball ko 45 degree par 20 meter per second se throw karo”.</p> : state.learningLevel === '8_12' ? <div className="metrics">{([['Range (R)', 'range_m', 'range_diff_m', 'm'], ['Height (H)', 'max_height_m', 'max_height_diff_m', 'm'], ['Flight time (T)', 'flight_time_s', 'flight_time_diff_s', 's']] as const).map(([label, key, deltaKey, unit]) => <div className="metric" key={key}><h3>{label}</h3><div className="metric-values"><span className="value-original">{roundTo(baseline[key], 2)} {unit}</span><span className="value-modified">{comparison ? `${roundTo(comparison[key], 2)} ${unit}` : '—'}</span></div><p className="metric-delta">Δ {deltas ? `${deltas[deltaKey] >= 0 ? '+' : ''}${roundTo(deltas[deltaKey], 2)} ${unit}` : '—'}</p></div>)}</div> : <div className="qualitative"><div><span>Height</span><strong>{qualitative?.heightBadge ?? 'Launch a change to compare'}</strong></div><div><span>Distance</span><strong>{qualitative?.rangeBadge ?? 'Launch a change to compare'}</strong></div><div><span>Time in air</span><strong>{qualitative?.timeBadge ?? 'Launch a change to compare'}</strong></div></div>}
-  </section>;
-}

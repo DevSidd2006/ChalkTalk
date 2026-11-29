@@ -68,7 +68,7 @@ function makeClarifyAction(
   const shortQuestion = enforceShortReply(question);
   return {
     action_type: 'clarify',
-    concept: 'projectile_motion',
+    concept: 'general',
     learning_level: learningLevel,
     parameters: null,
     delta: null,
@@ -251,9 +251,14 @@ export function parseStructuredAction(
   // Guardrail: never allow ambiguity + simulation mutation together
   const safeActionType: ActionType = ambiguity.is_ambiguous ? 'clarify' : actionType;
 
+  const concept =
+    typeof obj.concept === 'string' && obj.concept.trim()
+      ? obj.concept.trim().slice(0, 80)
+      : 'general';
+
   return {
     action_type: safeActionType,
-    concept: 'projectile_motion',
+    concept,
     learning_level: resolvedLevel,
     parameters: safeActionType === 'clarify' ? null : params,
     delta: safeActionType === 'clarify' ? null : delta,
