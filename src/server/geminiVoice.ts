@@ -62,13 +62,32 @@ export interface RespondResult {
 function lessonFrames(raw: unknown, reply: string): DrawingFrame[] {
   const obj = typeof raw === 'string' ? JSON.parse(stripCodeFences(raw)) as Record<string, unknown> : raw as Record<string, unknown>;
   const supplied = Array.isArray(obj?.drawingFrames) ? obj.drawingFrames : [];
-  const allowed = new Set(['clear', 'drawArrow', 'drawLine', 'drawCircle', 'drawRect', 'highlight']);
+  const allowed = new Set(['clear', 'drawArrow', 'drawLine', 'drawCircle', 'drawRect', 'drawText', 'highlight']);
+  const normalizeColor = (c: unknown): string => {
+    if (typeof c !== 'string' || !c.trim()) return '#0f172a';
+    const trimmed = c.trim();
+    const lower = trimmed.toLowerCase();
+    if (lower === 'white' || lower === '#fff' || lower === '#ffffff') return '#0f172a';
+    return trimmed;
+  };
   const frames = supplied.slice(0, 8).map((frame: unknown) => {
     const f = frame as Record<string, unknown>;
-    const actions = (Array.isArray(f.actions) ? f.actions : []).slice(0, 12).filter((a: unknown) => !!a && typeof a === 'object' && allowed.has((a as DrawingAction).type)).map((a: unknown) => {
+    const actions = (Array.isArray(f.actions) ? f.actions : []).slice(0, 14).filter((a: unknown) => !!a && typeof a === 'object' && allowed.has((a as DrawingAction).type)).map((a: unknown) => {
       const item = a as DrawingAction;
       const n = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1000, value)) : fallback;
-      return { type: item.type, text: String(item.text ?? '').slice(0, 90), x: n(item.x, 100), y: n(item.y, 100), x2: n(item.x2, 400), y2: n(item.y2, 400), radius: n(item.radius, 40), width: n(item.width, 200), height: n(item.height, 100), color: item.color ?? 'white' } as DrawingAction;
+      return {
+        type: item.type,
+        text: String(item.text ?? '').slice(0, 90),
+        x: n(item.x, 100),
+        y: n(item.y, 100),
+        x2: n(item.x2, 400),
+        y2: n(item.y2, 400),
+        radius: n(item.radius, 40),
+        width: n(item.width, 200),
+        height: n(item.height, 100),
+        fontSize: typeof item.fontSize === 'number' && Number.isFinite(item.fontSize) ? Math.max(16, Math.min(44, item.fontSize)) : 24,
+        color: normalizeColor(item.color),
+      } as DrawingAction;
     });
     const spokenPart = typeof f.spokenPart === 'string' ? f.spokenPart.slice(0, 250) : '';
     const estimatedSpeechMs = spokenPart.trim().split(/\s+/).filter(Boolean).length * 420;
@@ -77,7 +96,7 @@ function lessonFrames(raw: unknown, reply: string): DrawingFrame[] {
   if (frames.length) return frames;
   const words = reply.split(/\s+/).filter(Boolean);
   const chunks = [words.slice(0, 10).join(' '), words.slice(10, 20).join(' '), words.slice(20, 30).join(' ')].filter(Boolean);
-  return chunks.map((part, index) => ({ actions: [{ type: index === 0 ? 'drawCircle' : 'drawArrow', x: 200 + index * 140, y: 350, x2: 370 + index * 140, y2: 350, radius: 55, color: 'black' } as DrawingAction], spokenPart: part, delayMs: Math.max(1400, part.split(' ').length * 420) }));
+  return chunks.map((part, index) => ({ actions: [{ type: index === 0 ? 'drawCircle' : 'drawArrow', x: 200 + index * 140, y: 350, x2: 370 + index * 140, y2: 350, radius: 55, color: '#0f172a' } as DrawingAction], spokenPart: part, delayMs: Math.max(1400, part.split(' ').length * 420) }));
 }
 
 function cleanAudioMime(mimeType: string): string {
@@ -107,7 +126,7 @@ CRITICAL RULES:
 5. Keep "spoken_reply" STRICTLY UNDER 10 WORDS (max 9 words).
 6. For projectile motion simulation commands or Socratic answers about the simulation, set concept="projectile_motion" and use create_simulation, modify_parameter, clarify, or answer_socratic.
 7. Teach ANY school concept the student asks about, including follow-up questions. For a conceptual explanation use action_type="unsupported" as a non-simulation lesson, set concept to the topic, and give a helpful 2-4 sentence explanation. Never tell the student that you only teach projectile motion.
-8. Return drawingFrames: 2-5 progressive visual steps. Each step has actions (drawArrow, drawLine, drawCircle, drawRect, highlight or clear), spokenPart (the matching segment of the explanation), and delayMs (rough speech duration). Coordinates are 0..1000. Draw a meaningful diagram with black strokes on a white board. NO text or labels on the board. Keep previous shapes visible between steps.
+8. Return drawingFrames: 2-5 progressive visual steps forming a clear, rich, labeled educational diagram on a white board (0..1000 coordinates). Use drawCircle, drawRect, drawLine, drawArrow, drawText, and highlight with high-contrast colors (#0f172a, #2563eb, #dc2626, #16a34a, #d97706 — NEVER white). Include clear drawText labels (e.g. "Sun", "Earth", "Gravity", "Centrifugal", "Apple", "9.8 m/s²") and labeled force/motion arrows. Keep previous shapes visible between steps.
 9. Match the language and script of the student's latest utterance. English question -> English answer. Hindi question -> Hindi answer. Preserve other languages too. The language selector is only a fallback hint.
 10. ${gradeRule}
 11. ${langRule}
@@ -129,7 +148,7 @@ JSON Schema:
   "socratic": { "bucket": "causal_mechanism | circular_restatement | known_misconception | unclear_audio", "feedback": string, "next_question": string | null, "is_resolved": boolean } | null,
   "spoken_reply": "string (strictly under 10 words)",
   "explanation": "string | null (2-4 concise sentences for conceptual lessons)",
-  "drawingFrames": [{ "actions": [{ "type": "drawCircle", "x": 300, "y": 350, "radius": 60, "color": "white" }], "spokenPart": "matching spoken phrase", "delayMs": 1800 }]
+  "drawingFrames": [{ "actions": [{ "type": "drawCircle", "x": 300, "y": 450, "radius": 65, "color": "#d97706" }, { "type": "drawText", "x": 275, "y": 458, "text": "Sun", "fontSize": 24, "color": "#0f172a" }], "spokenPart": "matching spoken phrase", "delayMs": 1800 }]
 }`;
 }
 

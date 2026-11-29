@@ -22,7 +22,7 @@ import { useVoicePipeline } from '../voice/useVoicePipeline';
 import { registerDefaultConcepts } from '../simulations';
 import type { ChatMessage } from '../components/chat/types';
 import type { StructuredAction } from '../contracts/chalktalk';
-import type { DrawingFrame } from '../canvas/DrawingTypes';
+import type { DrawingFrame, DrawingSession } from '../canvas/DrawingTypes';
 import '../styles/chalkboard.css';
 
 registerDefaultConcepts();
@@ -98,12 +98,9 @@ export default function LessonPage() {
   const stateRef = useRef(state);
   stateRef.current = state;
   const [animateTrigger, setAnimateTrigger] = useState(0);
+  const [boardMode, setBoardMode] = useState<'projectile' | 'diagram'>('projectile');
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-  const [drawingSession, setDrawingSession] = useState<{
-    frames: DrawingFrame[];
-    language: 'hinglish' | 'hi' | 'en';
-    autoPlay: boolean;
-  } | null>(null);
+  const [drawingSession, setDrawingSession] = useState<DrawingSession | null>(null);
   const commandRef = useRef<HTMLInputElement>(null);
   const conceptRef = useRef<string | null>(null);
 
@@ -165,7 +162,11 @@ export default function LessonPage() {
         action.action_type === 'create_simulation' ||
         action.action_type === 'modify_parameter'
       ) {
+        setBoardMode('projectile');
+        setDrawingSession(null);
         setAnimateTrigger((v) => v + 1);
+      } else if (action.action_type === 'unsupported') {
+        setBoardMode('diagram');
       }
 
       const msg = actionToChatMessage(action, nextState);
@@ -193,7 +194,14 @@ export default function LessonPage() {
       }
     },
     onDrawingFrames: (frames: DrawingFrame[]) => {
-      setDrawingSession({ frames, language, autoPlay: true });
+      if (!frames.length) return;
+      setDrawingSession({
+        id: nanoId(),
+        frames,
+        currentFrame: 0,
+        isPlaying: true,
+        isPaused: false,
+      });
     },
     onSpokenReply: () => {
       // Handled via onCaption
@@ -232,12 +240,7 @@ export default function LessonPage() {
     setAnimateTrigger((v) => v + 1);
   }, []);
 
-  // When drawing session completes, clear it
-  useEffect(() => {
-    if (drawingSession && !drawingSession.autoPlay) {
-      setDrawingSession(null);
-    }
-  }, [drawingSession]);
+  // Keep finished drawing visible on the board until the next lesson/simulation.
 
   // Focus typed input when mic is denied or an error is present
   useEffect(() => {
@@ -293,28 +296,18 @@ export default function LessonPage() {
             }}
           >
             <ChalkboardCanvas
-              baselineRun={state.baselineRun}
-              comparisonRun={state.comparisonRun}
+              baselineRun={boardMode === 'diagram' ? null : state.baselineRun}
+              comparisonRun={boardMode === 'diagram' ? null : state.comparisonRun}
               learningLevel={level}
               animateTrigger={animateTrigger}
-              concept={conceptRef.current ?? null}
+              concept={boardMode === 'diagram' ? null : (conceptRef.current ?? null)}
             />
             <DrawingLayer
-              session={
-                drawingSession
-                  ? {
-                      id: 'current',
-                      frames: drawingSession.frames,
-                      currentFrame: 0,
-                      isPlaying: true,
-                      isPaused: false,
-                    }
-                  : null
-              }
+              session={drawingSession}
               onFrameComplete={() => {}}
               onSessionComplete={() => {
                 setDrawingSession((s) =>
-                  s && s.autoPlay ? { ...s, autoPlay: false } : s
+                  s && s.isPlaying ? { ...s, isPlaying: false } : s
                 );
               }}
               width={900}

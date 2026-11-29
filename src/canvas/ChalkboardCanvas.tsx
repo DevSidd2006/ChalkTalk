@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { ChalkboardCanvasProps, TrajectoryPoint, SimulationRun } from '../contracts/chalktalk';
 import { roundTo } from '../engine/projectile';
 
-const SHOW_BOARD_LABELS = false;
+const SHOW_BOARD_LABELS = true;
 
 export function getNiceTickInterval(maxVal: number, targetTicks: number = 5): number {
   if (maxVal <= 0) return 10;
@@ -237,7 +237,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
         ctx.font = '11px monospace';
         ctx.textAlign = 'right';
         if (SHOW_BOARD_LABELS) ctx.fillText(`${yVal}m`, paddingLeft - 8, cy + 3);
@@ -256,7 +256,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
         ctx.font = '11px monospace';
         ctx.textAlign = 'center';
         if (SHOW_BOARD_LABELS) ctx.fillText(`${xVal}m`, cx, originY + 16);
@@ -279,7 +279,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     drawArrowHead(ctx, width - paddingRight + 10, originY, 0);
 
     // Axis Labels
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
     ctx.font = '12px "Segoe UI", sans-serif';
     ctx.textAlign = 'right';
     if (SHOW_BOARD_LABELS) ctx.fillText(

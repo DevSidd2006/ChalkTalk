@@ -31,6 +31,7 @@ export function DrawingLayer({
   const frameStartRef = useRef<number | null>(null);
   const actionIndexRef = useRef(0);
   const isAnimatingRef = useRef(false);
+  const activeSessionIdRef = useRef<string | null>(null);
   const [drawnElements, setDrawnElements] = useState<Array<{
     id: string;
     type: DrawingAction['type'];
@@ -54,6 +55,10 @@ export function DrawingLayer({
 
   const executeAction = useCallback(
     (action: DrawingAction) => {
+      if (action.type === 'clear') {
+        setDrawnElements([]);
+        return;
+      }
       setDrawnElements((prev) => [
         ...prev,
         {
@@ -136,23 +141,32 @@ export function DrawingLayer({
   );
 
   useEffect(() => {
-    if (session && session.isPlaying && !isAnimatingRef.current) {
-      playSession(session);
+    if (!session) {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      isAnimatingRef.current = false;
+      frameStartRef.current = null;
+      actionIndexRef.current = 0;
+      activeSessionIdRef.current = null;
+      clearCanvas();
+      return;
     }
+
+    if (session.id !== activeSessionIdRef.current && session.isPlaying) {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      isAnimatingRef.current = false;
+      frameStartRef.current = null;
+      actionIndexRef.current = 0;
+      activeSessionIdRef.current = session.id;
+      playSession({ ...session, currentFrame: 0 });
+    }
+  }, [session, playSession, clearCanvas]);
+
+  useEffect(() => {
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       isAnimatingRef.current = false;
     };
-  }, [session, playSession]);
-
-  useEffect(() => {
-    if (!session) {
-      clearCanvas();
-      isAnimatingRef.current = false;
-      frameStartRef.current = null;
-      actionIndexRef.current = 0;
-    }
-  }, [session, clearCanvas]);
+  }, []);
 
   return (
     <svg
@@ -243,9 +257,8 @@ export function DrawingLayer({
                 y={el.y ?? 0}
                 fill={el.color ?? DEFAULT_COLOR}
                 fontSize={el.fontSize ?? 16}
-                fontFamily="monospace"
-                fontWeight="600"
-                filter="drop-shadow(0 0 2px rgba(0,0,0,0.5))"
+                fontFamily="system-ui, sans-serif"
+                fontWeight="700"
               >
                 {el.text}
               </text>

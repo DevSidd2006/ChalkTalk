@@ -235,6 +235,20 @@ export function parseStructuredAction(
       : learningLevel;
 
   const ambiguity = parseAmbiguity(obj.ambiguity);
+  if (actionType === 'unsupported') {
+    const rawReply = typeof obj.spoken_reply === 'string' ? obj.spoken_reply : '';
+    return {
+      action_type: 'unsupported',
+      concept: 'projectile_motion',
+      learning_level: resolvedLevel,
+      parameters: null,
+      delta: null,
+      ambiguity: { is_ambiguous: false, field: null, candidates: [], question: null },
+      socratic: null,
+      spoken_reply: enforceShortReply(rawReply, 'Chaliye isse samajhte hain.'),
+    };
+  }
+
   const { params, errorAction: paramErr } = validateParameters(obj.parameters, resolvedLevel);
   if (paramErr) return paramErr;
 
