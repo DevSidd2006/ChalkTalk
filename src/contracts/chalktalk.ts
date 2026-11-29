@@ -1,0 +1,121 @@
+export type LearningLevel = '4_7' | '8_12';
+export type LanguagePreference = 'hinglish' | 'hi' | 'en';
+
+export type MicState =
+  | 'Idle'
+  | 'Listening'
+  | 'Processing'
+  | 'Updating'
+  | 'Asking';
+
+export type ActionType =
+  | 'create_simulation'
+  | 'modify_parameter'
+  | 'clarify'
+  | 'answer_socratic'
+  | 'unsupported';
+
+export type SocraticBucket =
+  | 'causal_mechanism'
+  | 'circular_restatement'
+  | 'known_misconception'
+  | 'unclear_audio';
+
+export interface ProjectileParams {
+  speed_mps: number;     // > 0
+  angle_deg: number;     // > 0 && <= 90
+  gravity_mps2: number;  // > 0 (default 9.8)
+}
+
+export interface ParameterDelta {
+  param: keyof ProjectileParams;
+  operation: 'set' | 'multiply' | 'add';
+  value: number;
+}
+
+export interface AmbiguityInfo {
+  is_ambiguous: boolean;
+  field: keyof ProjectileParams | 'unclear_speech' | null;
+  candidates: number[];
+  question: string | null;
+}
+
+export interface SocraticResult {
+  bucket: SocraticBucket;
+  feedback: string;
+  next_question: string | null;
+  is_resolved: boolean;
+}
+
+export interface StructuredAction {
+  action_type: ActionType;
+  concept: 'projectile_motion';
+  learning_level: LearningLevel;
+  parameters: Partial<ProjectileParams> | null;
+  delta: ParameterDelta | null;
+  ambiguity: AmbiguityInfo;
+  socratic: SocraticResult | null;
+  spoken_reply: string; // Strictly < 10 words
+}
+
+export interface TrajectoryPoint {
+  t: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+}
+
+export interface SimulationRun {
+  id: 'baseline' | 'comparison';
+  params: ProjectileParams;
+  range_m: number;
+  max_height_m: number;
+  flight_time_s: number;
+  points: TrajectoryPoint[];
+}
+
+export interface SimulationDelta {
+  range_diff_m: number;
+  max_height_diff_m: number;
+  flight_time_diff_s: number;
+}
+
+export interface PendingClarification {
+  field: keyof ProjectileParams | 'unclear_speech';
+  candidates: number[];
+  original_utterance: string;
+  prompt: string;
+}
+
+export interface SimulationState {
+  learningLevel: LearningLevel;
+  language: LanguagePreference;
+  baselineRun: SimulationRun | null;
+  comparisonRun: SimulationRun | null;
+  deltas: SimulationDelta | null;
+  pendingClarification: PendingClarification | null;
+  socraticStage: 'none' | 'awaiting_answer' | 'hint_given' | 'mastered';
+  activeQuestion: string | null;
+  transcript: string;
+  caption: string;
+  errorNotice: string | null;
+}
+
+export interface ChalkboardCanvasProps {
+  baselineRun: SimulationRun | null;
+  comparisonRun: SimulationRun | null;
+  learningLevel: LearningLevel;
+  animateTrigger: number;
+}
+
+export interface VoiceController {
+  micState: MicState;
+  micPermission: 'unknown' | 'granted' | 'denied' | 'unsupported';
+  isSpeaking: boolean;
+  startListening: () => Promise<void>;
+  stopListening: () => void;
+  retrySpeech: () => Promise<void>;
+  stopNarration: () => void;
+  submitTextCommand: (text: string) => Promise<void>;
+}
