@@ -4,6 +4,10 @@ import {
   LearningLevel,
   LanguagePreference,
   ProjectileParams,
+  CoreSubject,
+  PlateParams,
+  TrigParams,
+  AtomParams,
 } from '../contracts/chalktalk';
 import {
   calculateTrajectory,
@@ -12,12 +16,31 @@ import {
   validateProjectileParams,
   formatRunSummary,
 } from './projectile';
+import {
+  calculatePlateCollision,
+  formatPlateSummary,
+  getPlateSocraticQuestion,
+} from './plateTectonics';
+import {
+  calculateTrigCircle,
+  formatTrigSummary,
+  getTrigSocraticQuestion,
+} from './trigonometry';
+import {
+  calculateAtomStructure,
+  formatAtomSummary,
+  getAtomSocraticQuestion,
+} from './bohrAtom';
 
 export const INITIAL_SIMULATION_STATE: SimulationState = {
+  activeSubject: 'physics',
   learningLevel: '8_12',
   language: 'hinglish',
   baselineRun: null,
   comparisonRun: null,
+  plateRun: null,
+  trigRun: null,
+  atomRun: null,
   deltas: null,
   pendingClarification: null,
   socraticStage: 'none',
@@ -29,7 +52,11 @@ export const INITIAL_SIMULATION_STATE: SimulationState = {
 
 export type SimulationAction =
   | { type: 'APPLY_STRUCTURED_ACTION'; payload: StructuredAction }
+  | { type: 'SET_SUBJECT'; payload: CoreSubject }
   | { type: 'CREATE_SIMULATION'; payload: Partial<ProjectileParams> }
+  | { type: 'CREATE_PLATE_SIMULATION'; payload?: Partial<PlateParams> }
+  | { type: 'CREATE_TRIG_SIMULATION'; payload?: Partial<TrigParams> }
+  | { type: 'CREATE_ATOM_SIMULATION'; payload?: Partial<AtomParams> }
   | {
       type: 'MODIFY_PARAMETER';
       payload: {
@@ -77,7 +104,7 @@ export function applyDeltaToParams(
 }
 
 /**
- * Pure state reducer for ChalkTalk simulation state.
+ * Pure state reducer for ChalkTalk multi-subject simulation state.
  */
 export function simulationReducer(
   state: SimulationState = INITIAL_SIMULATION_STATE,
@@ -87,8 +114,17 @@ export function simulationReducer(
     case 'CLEAR_SESSION': {
       return {
         ...INITIAL_SIMULATION_STATE,
+        activeSubject: state.activeSubject,
         learningLevel: state.learningLevel,
         language: state.language,
+      };
+    }
+
+    case 'SET_SUBJECT': {
+      return {
+        ...state,
+        activeSubject: action.payload,
+        errorNotice: null,
       };
     }
 
@@ -96,9 +132,16 @@ export function simulationReducer(
       const nextLevel = action.payload;
       let nextQuestion = state.activeQuestion;
 
-      // Adapt active Socratic question if currently awaiting answer
-      if (state.activeQuestion && state.comparisonRun) {
-        nextQuestion = getGravitySocraticQuestion(nextLevel);
+      if (state.activeQuestion) {
+        if (state.activeSubject === 'physics' && state.comparisonRun) {
+          nextQuestion = getGravitySocraticQuestion(nextLevel);
+        } else if (state.activeSubject === 'geography' && state.plateRun) {
+          nextQuestion = getPlateSocraticQuestion(nextLevel);
+        } else if (state.activeSubject === 'mathematics' && state.trigRun) {
+          nextQuestion = getTrigSocraticQuestion(nextLevel);
+        } else if (state.activeSubject === 'chemistry' && state.atomRun) {
+          nextQuestion = getAtomSocraticQuestion(nextLevel);
+        }
       }
 
       return {
@@ -143,6 +186,7 @@ export function simulationReducer(
       };
     }
 
+    // 1. Physics: Projectile Motion
     case 'CREATE_SIMULATION': {
       const normalized = normalizeParams(action.payload);
       const validation = validateProjectileParams(normalized);
@@ -160,6 +204,7 @@ export function simulationReducer(
 
       return {
         ...state,
+        activeSubject: 'physics',
         baselineRun,
         comparisonRun: null,
         deltas: null,
@@ -168,6 +213,60 @@ export function simulationReducer(
         activeQuestion: null,
         errorNotice: null,
         caption: summary.summaryText,
+      };
+    }
+
+    // 2. Geography: Himalayan Plate Collision (idea.md)
+    case 'CREATE_PLATE_SIMULATION': {
+      const plateRun = calculatePlateCollision(action.payload);
+      const summary = formatPlateSummary(plateRun, state.learningLevel);
+      const socratic = getPlateSocraticQuestion(state.learningLevel);
+
+      return {
+        ...state,
+        activeSubject: 'geography',
+        plateRun,
+        pendingClarification: null,
+        socraticStage: 'awaiting_answer',
+        activeQuestion: socratic,
+        errorNotice: null,
+        caption: summary,
+      };
+    }
+
+    // 3. Mathematics: Trigonometry Unit Circle & Sine Wave
+    case 'CREATE_TRIG_SIMULATION': {
+      const trigRun = calculateTrigCircle(action.payload);
+      const summary = formatTrigSummary(trigRun, state.learningLevel);
+      const socratic = getTrigSocraticQuestion(state.learningLevel);
+
+      return {
+        ...state,
+        activeSubject: 'mathematics',
+        trigRun,
+        pendingClarification: null,
+        socraticStage: 'awaiting_answer',
+        activeQuestion: socratic,
+        errorNotice: null,
+        caption: summary,
+      };
+    }
+
+    // 4. Chemistry: Bohr Atomic Model & Electron Configuration
+    case 'CREATE_ATOM_SIMULATION': {
+      const atomRun = calculateAtomStructure(action.payload);
+      const summary = formatAtomSummary(atomRun, state.learningLevel);
+      const socratic = getAtomSocraticQuestion(state.learningLevel);
+
+      return {
+        ...state,
+        activeSubject: 'chemistry',
+        atomRun,
+        pendingClarification: null,
+        socraticStage: 'awaiting_answer',
+        activeQuestion: socratic,
+        errorNotice: null,
+        caption: summary,
       };
     }
 
@@ -217,7 +316,50 @@ export function simulationReducer(
 
       switch (struct.action_type) {
         case 'create_simulation': {
-          const params = normalizeParams(struct.parameters || {});
+          if (struct.concept === 'plate_collision') {
+            const plateRun = calculatePlateCollision(struct.parameters as any);
+            return {
+              ...state,
+              activeSubject: 'geography',
+              plateRun,
+              pendingClarification: null,
+              socraticStage: 'awaiting_answer',
+              activeQuestion: getPlateSocraticQuestion(state.learningLevel),
+              errorNotice: null,
+              caption: struct.spoken_reply || formatPlateSummary(plateRun, state.learningLevel),
+            };
+          }
+
+          if (struct.concept === 'trig_unit_circle') {
+            const trigRun = calculateTrigCircle(struct.parameters as any);
+            return {
+              ...state,
+              activeSubject: 'mathematics',
+              trigRun,
+              pendingClarification: null,
+              socraticStage: 'awaiting_answer',
+              activeQuestion: getTrigSocraticQuestion(state.learningLevel),
+              errorNotice: null,
+              caption: struct.spoken_reply || formatTrigSummary(trigRun, state.learningLevel),
+            };
+          }
+
+          if (struct.concept === 'bohr_atom') {
+            const atomRun = calculateAtomStructure(struct.parameters as any);
+            return {
+              ...state,
+              activeSubject: 'chemistry',
+              atomRun,
+              pendingClarification: null,
+              socraticStage: 'awaiting_answer',
+              activeQuestion: getAtomSocraticQuestion(state.learningLevel),
+              errorNotice: null,
+              caption: struct.spoken_reply || formatAtomSummary(atomRun, state.learningLevel),
+            };
+          }
+
+          // Default: Projectile motion
+          const params = normalizeParams((struct.parameters as Partial<ProjectileParams>) || {});
           const validation = validateProjectileParams(params);
 
           if (!validation.valid) {
@@ -232,6 +374,7 @@ export function simulationReducer(
           const baselineRun = calculateTrajectory(params, 'baseline');
           return {
             ...state,
+            activeSubject: 'physics',
             baselineRun,
             comparisonRun: null,
             deltas: null,
@@ -264,7 +407,7 @@ export function simulationReducer(
           } else if (struct.parameters) {
             nextParams = {
               ...state.baselineRun.params,
-              ...struct.parameters,
+              ...(struct.parameters as Partial<ProjectileParams>),
             };
           } else {
             return state;
@@ -297,7 +440,6 @@ export function simulationReducer(
         }
 
         case 'clarify': {
-          // Never mutate baselineRun or comparisonRun!
           return {
             ...state,
             pendingClarification: {
@@ -321,7 +463,6 @@ export function simulationReducer(
           const { bucket, feedback, next_question, is_resolved } = struct.socratic;
 
           if (bucket === 'unclear_audio') {
-            // Preserve simulation state, only ask to repeat
             return {
               ...state,
               caption: feedback || struct.spoken_reply,
