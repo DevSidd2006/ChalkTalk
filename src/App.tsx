@@ -5,7 +5,7 @@ import { SimulationDataPanel } from './components/SimulationDataPanel';
 import { SocraticBanner } from './components/SocraticBanner';
 import { TranscriptCaptions } from './components/TranscriptCaptions';
 import { INITIAL_SIMULATION_STATE, simulationReducer } from './engine/reducer';
-import { useVoiceController } from './voice/useVoiceController';
+import { useGeminiLiveController } from './voice/useGeminiLiveController';
 import './styles/chalkboard.css';
 
 export default function App() {
@@ -13,7 +13,7 @@ export default function App() {
   const [animateTrigger, setAnimateTrigger] = useState(0);
   const [sessionKey, setSessionKey] = useState(0);
   const commandRef = useRef<HTMLInputElement>(null);
-  const voice = useVoiceController({
+  const voice = useGeminiLiveController({
     learningLevel: state.learningLevel, language: state.language,
     currentParams: state.comparisonRun?.params ?? state.baselineRun?.params ?? null,
     pendingClarification: state.pendingClarification, activeQuestion: state.activeQuestion,
@@ -31,7 +31,7 @@ export default function App() {
   }, [voice.micPermission, state.errorNotice]);
   useEffect(() => { if (sessionKey > 0) commandRef.current?.focus(); }, [sessionKey]);
   const clearSession = () => {
-    voice.cancelPending(); voice.stopListening(); dispatch({ type: 'CLEAR_SESSION' });
+    voice.cancelPending(); dispatch({ type: 'CLEAR_SESSION' });
     setAnimateTrigger(0); setSessionKey((value) => value + 1);
   };
   return <div className="app-shell">
