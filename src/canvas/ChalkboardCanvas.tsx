@@ -1,6 +1,75 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { ChalkboardCanvasProps, TrajectoryPoint, SimulationRun } from '../contracts/chalktalk';
 import { roundTo } from '../engine/projectile';
+
+export function getNiceTickInterval(maxVal: number, targetTicks: number = 5): number {
+  if (maxVal <= 0) return 10;
+  const roughInterval = maxVal / targetTicks;
+  const magnitude = Math.pow(10, Math.floor(Math.log10(roughInterval)));
+  const normalized = roughInterval / magnitude;
+
+  let niceStep: number;
+  if (normalized < 1.5) niceStep = 1;
+  else if (normalized < 3) niceStep = 2;
+  else if (normalized < 7) niceStep = 5;
+  else niceStep = 10;
+
+  return Math.max(1, niceStep * magnitude);
+}
+
+/**
+ * Interpolates trajectory points for smooth continuous ball motion.
+ */
+export function getInterpolatedPoint(
+  points: TrajectoryPoint[],
+  targetT: number
+): TrajectoryPoint | null {
+  if (!points || points.length === 0) return null;
+  if (targetT <= points[0].t) return points[0];
+  if (targetT >= points[points.length - 1].t) return points[points.length - 1];
+
+  for (let i = 0; i < points.length - 1; i++) {
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    if (targetT >= p1.t && targetT <= p2.t) {
+      const dt = p2.t - p1.t;
+      if (dt <= 0) return p1;
+      const ratio = (targetT - p1.t) / dt;
+      return {
+        t: targetT,
+        x: p1.x + (p2.x - p1.x) * ratio,
+        y: p1.y + (p2.y - p1.y) * ratio,
+        vx: p1.vx + (p2.vx - p1.vx) * ratio,
+        vy: p1.vy + (p2.vy - p1.vy) * ratio,
+      };
+    }
+  }
+
+  return points[points.length - 1];
+}
+
+/**
+ * Draws arrow head for vectors and axes.
+ */
+function drawArrowHead(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  angle: number,
+  size: number = 6
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.fillStyle = ctx.strokeStyle;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.lineTo(-size, -size / 2);
+  ctx.lineTo(-size, size / 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
 
 export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
   baselineRun,
@@ -11,66 +80,79 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  // Animation state
-  const [animProgress, setAnimProgress] = useState<number>(1); // 0 to 1
-  const animRef = useRef<number | null>(null);
-  const startTimeRef = useRef<number | null>(null);
+  // Canvas size state tracked via ResizeObserver
+  const [canvasDimensions, setCanvasDimensions] = useState<{
+    width: number;
+    height: number;
+  }>({ width: 700, height: 380 });
 
-  // Determine active run for animation
+  // Camera zoom coordinates (smooth lerp)
+  const currentDomainRef = useRef<{ x: number; y: number }>({ x: 50, y: 15 });
+  const animProgressRef = useRef<number>(1);
+  const startTimeRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  // Active run for animation
   const activeRun = comparisonRun || baselineRun;
 
-  // Trigger animation whenever animateTrigger or activeRun changes
+  // 1. ResizeObserver: Measures container width without mutating inline styles
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const updateSize = () => {
+      const rect = container.getBoundingClientRect();
+      const w = Math.floor(rect.width);
+      if (w > 0) {
+        // Enforce 16:9 or clamped height ratio
+        const h = Math.floor(Math.min(Math.max(w * 0.52, 280), 480));
+        setCanvasDimensions({ width: w, height: h });
+      }
+    };
+
+    updateSize();
+
+    const observer = new ResizeObserver(() => {
+      updateSize();
+    });
+    observer.observe(container);
+
+    return () => observer.disconnect();
+  }, []);
+
+  // 2. Trigger ball animation
   useEffect(() => {
     if (!activeRun) {
-      setAnimProgress(1);
+      animProgressRef.current = 1;
       return;
     }
 
-    setAnimProgress(0);
+    animProgressRef.current = 0;
     startTimeRef.current = null;
+  }, [
+    animateTrigger,
+    activeRun?.id,
+    activeRun?.params.gravity_mps2,
+    activeRun?.params.speed_mps,
+    activeRun?.params.angle_deg,
+  ]);
 
-    const durationMs = Math.min(Math.max(activeRun.flight_time_s * 700, 1500), 4000);
-
-    const step = (timestamp: number) => {
-      if (!startTimeRef.current) startTimeRef.current = timestamp;
-      const elapsed = timestamp - startTimeRef.current;
-      const progress = Math.min(elapsed / durationMs, 1);
-
-      setAnimProgress(progress);
-
-      if (progress < 1) {
-        animRef.current = requestAnimationFrame(step);
-      }
-    };
-
-    animRef.current = requestAnimationFrame(step);
-
-    return () => {
-      if (animRef.current) {
-        cancelAnimationFrame(animRef.current);
-      }
-    };
-  }, [animateTrigger, activeRun?.id, activeRun?.params.gravity_mps2, activeRun?.params.speed_mps, activeRun?.params.angle_deg]);
-
-  // Main canvas render loop
-  useEffect(() => {
+  // 3. Render frame logic
+  const renderFrame = useCallback(() => {
     const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
+    if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Handle high-DPI displays
+    const { width, height } = canvasDimensions;
     const dpr = window.devicePixelRatio || 1;
-    const rect = container.getBoundingClientRect();
-    const width = rect.width || 600;
-    const height = Math.min(Math.max(width * 0.56, 320), 520);
 
-    canvas.width = width * dpr;
-    canvas.height = height * dpr;
-    canvas.style.width = `${width}px`;
-    canvas.style.height = `${height}px`;
+    // Synchronize internal pixel buffer if needed
+    if (canvas.width !== width * dpr || canvas.height !== height * dpr) {
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+    }
 
     ctx.save();
     ctx.scale(dpr, dpr);
@@ -79,21 +161,21 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     ctx.fillStyle = '#16241d'; // deep slate blackboard green
     ctx.fillRect(0, 0, width, height);
 
-    // Chalk dust & subtle texture
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.02)';
-    for (let i = 0; i < 20; i++) {
-      ctx.fillRect((i * 47) % width, (i * 31) % height, 60, 40);
+    // Subtle chalk dust specks
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.015)';
+    for (let i = 0; i < 15; i++) {
+      ctx.fillRect((i * 61) % width, (i * 41) % height, 40, 25);
     }
 
     // Border chalk frame
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(8, 8, width - 16, height - 16);
+    ctx.strokeRect(6, 6, width - 12, height - 12);
 
-    // If no simulation yet, draw empty blackboard state
+    // If no simulation yet
     if (!baselineRun && !comparisonRun) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-      ctx.font = '16px "Comic Sans MS", "Chalkboard SE", "Segoe UI", sans-serif';
+      ctx.font = '15px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(
@@ -105,29 +187,40 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       return;
     }
 
-    // 2. Compute Viewport Coordinates & Scale
+    // 2. Compute Target Viewport Domain (Zoom Out if ball goes far!)
     const maxDataX = Math.max(
       baselineRun?.range_m ?? 0,
       comparisonRun?.range_m ?? 0,
-      45
+      40
     );
     const maxDataY = Math.max(
       baselineRun?.max_height_m ?? 0,
       comparisonRun?.max_height_m ?? 0,
-      12
+      10
     );
 
-    const paddingLeft = 55;
-    const paddingRight = 45;
-    const paddingTop = 45;
-    const paddingBottom = 45;
+    // Add 16% margin on right and 25% on top so trajectory peaks and labels never touch borders
+    const targetDomainX = maxDataX * 1.16;
+    const targetDomainY = maxDataY * 1.25;
 
-    const plotWidth = width - paddingLeft - paddingRight;
-    const plotHeight = height - paddingTop - paddingBottom;
+    // Smooth camera zoom lerp towards target domain
+    const camera = currentDomainRef.current;
+    camera.x += (targetDomainX - camera.x) * 0.12;
+    camera.y += (targetDomainY - camera.y) * 0.12;
 
-    // Add 15% headroom above max height and 10% right margin
-    const domainX = maxDataX * 1.12;
-    const domainY = maxDataY * 1.25;
+    if (Math.abs(camera.x - targetDomainX) < 0.05) camera.x = targetDomainX;
+    if (Math.abs(camera.y - targetDomainY) < 0.05) camera.y = targetDomainY;
+
+    const domainX = camera.x;
+    const domainY = camera.y;
+
+    const paddingLeft = 52;
+    const paddingRight = 36;
+    const paddingTop = 40;
+    const paddingBottom = 42;
+
+    const plotWidth = Math.max(10, width - paddingLeft - paddingRight);
+    const plotHeight = Math.max(10, height - paddingTop - paddingBottom);
 
     const toCanvasX = (x: number) => paddingLeft + (x / domainX) * plotWidth;
     const toCanvasY = (y: number) => height - paddingBottom - (y / domainY) * plotHeight;
@@ -135,75 +228,81 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     const originX = toCanvasX(0);
     const originY = toCanvasY(0);
 
-    // 3. Draw Grid Lines & Chalk Axes
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+    // 3. Adaptive Chalk Grid Lines
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
     ctx.lineWidth = 1;
 
-    // Horizontal grid lines
-    const yTickCount = 4;
-    for (let i = 1; i <= yTickCount; i++) {
-      const yVal = (domainY / yTickCount) * i;
+    // Y ticks (height)
+    const yTickStep = getNiceTickInterval(domainY, 4);
+    for (let yVal = yTickStep; yVal <= domainY; yVal += yTickStep) {
       const cy = toCanvasY(yVal);
-      ctx.beginPath();
-      ctx.setLineDash([4, 4]);
-      ctx.moveTo(paddingLeft, cy);
-      ctx.lineTo(width - paddingRight, cy);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (cy >= paddingTop - 5 && cy <= originY) {
+        ctx.beginPath();
+        ctx.setLineDash([4, 4]);
+        ctx.moveTo(paddingLeft, cy);
+        ctx.lineTo(width - paddingRight, cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-      ctx.font = '11px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${roundTo(yVal, 0)}m`, paddingLeft - 8, cy + 3);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${yVal}m`, paddingLeft - 8, cy + 3);
+      }
     }
 
-    // Vertical grid lines
-    const xTickCount = 5;
-    for (let i = 1; i <= xTickCount; i++) {
-      const xVal = (domainX / xTickCount) * i;
+    // X ticks (distance)
+    const xTickStep = getNiceTickInterval(domainX, 5);
+    for (let xVal = xTickStep; xVal <= domainX; xVal += xTickStep) {
       const cx = toCanvasX(xVal);
-      ctx.beginPath();
-      ctx.setLineDash([4, 4]);
-      ctx.moveTo(cx, paddingTop);
-      ctx.lineTo(cx, height - paddingBottom);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      if (cx <= width - paddingRight) {
+        ctx.beginPath();
+        ctx.setLineDash([4, 4]);
+        ctx.moveTo(cx, paddingTop);
+        ctx.lineTo(cx, originY);
+        ctx.stroke();
+        ctx.setLineDash([]);
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
-      ctx.font = '11px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`${roundTo(xVal, 0)}m`, cx, height - paddingBottom + 16);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.font = '11px monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`${xVal}m`, cx, originY + 16);
+      }
     }
 
-    // Solid X & Y Axes
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+    // Solid X & Y Chalk Axes
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     // Y-axis
     ctx.moveTo(originX, paddingTop - 10);
     ctx.lineTo(originX, originY);
     // X-axis (ground)
-    ctx.lineTo(width - paddingRight + 15, originY);
+    ctx.lineTo(width - paddingRight + 10, originY);
     ctx.stroke();
 
     // Axis Arrows
     drawArrowHead(ctx, originX, paddingTop - 10, -Math.PI / 2);
-    drawArrowHead(ctx, width - paddingRight + 15, originY, 0);
+    drawArrowHead(ctx, width - paddingRight + 10, originY, 0);
 
     // Axis Labels
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
     ctx.font = '12px "Segoe UI", sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText(learningLevel === '4_7' ? 'Height / Uunchai' : 'Height (m)', originX - 10, paddingTop - 2);
-
-    ctx.textAlign = 'left';
     ctx.fillText(
-      learningLevel === '4_7' ? 'Distance / Doori →' : 'Range X (m) →',
-      width - paddingRight - 40,
-      originY + 30
+      learningLevel === '4_7' ? 'Height / Uunchai' : 'Height (m)',
+      originX - 10,
+      paddingTop - 2
     );
 
-    // Helper to draw a trajectory curve
+    ctx.textAlign = 'right';
+    ctx.fillText(
+      learningLevel === '4_7' ? 'Distance / Doori →' : 'Range X (m) →',
+      width - paddingRight,
+      originY + 32
+    );
+
+    // Trajectory curve renderer
     const drawTrajectoryCurve = (
       run: SimulationRun,
       color: string,
@@ -263,11 +362,9 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       ctx.font = '11px "Segoe UI", monospace';
       ctx.textAlign = 'center';
       if (learningLevel === '8_12') {
-        // Numeric callout
         ctx.fillText(`H=${roundTo(run.max_height_m, 1)}m`, peakX, peakY - 8);
         ctx.fillText(`R=${roundTo(run.range_m, 1)}m`, landX, originY + 16);
       } else {
-        // Qualitative callout
         if (isComparison) {
           ctx.fillText('Higher!', peakX, peakY - 8);
           ctx.fillText('Farther!', landX, originY + 16);
@@ -284,33 +381,21 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     if (baselineRun) {
       const isBaselineAnimating = !comparisonRun;
       const drawUpTo = isBaselineAnimating
-        ? animProgress * baselineRun.flight_time_s
+        ? animProgressRef.current * baselineRun.flight_time_s
         : undefined;
 
-      // Color: #60a5fa (Chalk blue)
-      drawTrajectoryCurve(
-        baselineRun,
-        '#60a5fa',
-        false,
-        drawUpTo
-      );
+      drawTrajectoryCurve(baselineRun, '#60a5fa', false, drawUpTo);
     }
 
     // 5. Draw Comparison Trajectory (Amber)
     if (comparisonRun) {
-      const drawUpTo = animProgress * comparisonRun.flight_time_s;
-      // Color: #fbbf24 (Chalk amber)
-      drawTrajectoryCurve(
-        comparisonRun,
-        '#fbbf24',
-        true,
-        drawUpTo
-      );
+      const drawUpTo = animProgressRef.current * comparisonRun.flight_time_s;
+      drawTrajectoryCurve(comparisonRun, '#fbbf24', true, drawUpTo);
     }
 
     // 6. Draw Animated Ball & Velocity Vector
-    if (activeRun && animProgress < 1.02) {
-      const currentT = animProgress * activeRun.flight_time_s;
+    if (activeRun && animProgressRef.current < 1.02) {
+      const currentT = animProgressRef.current * activeRun.flight_time_s;
       const currentPt = getInterpolatedPoint(activeRun.points, currentT);
 
       if (currentPt) {
@@ -347,7 +432,9 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
 
         // Instantaneous speed readout for 8-12
         if (learningLevel === '8_12') {
-          const speed = Math.sqrt(currentPt.vx * currentPt.vx + currentPt.vy * currentPt.vy);
+          const speed = Math.sqrt(
+            currentPt.vx * currentPt.vx + currentPt.vy * currentPt.vy
+          );
           ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
           ctx.font = '10px monospace';
           ctx.textAlign = 'left';
@@ -360,7 +447,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     const legendX = width - paddingRight - 150;
     const legendY = paddingTop;
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.7)';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
     ctx.lineWidth = 1;
     ctx.beginPath();
@@ -369,7 +456,6 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
     ctx.stroke();
 
     if (baselineRun) {
-      // Baseline legend item
       ctx.fillStyle = '#60a5fa';
       ctx.beginPath();
       ctx.arc(legendX, legendY + 5, 4, 0, Math.PI * 2);
@@ -379,14 +465,15 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       ctx.font = '11px "Segoe UI", sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText(
-        comparisonRun ? 'Original (g=9.8)' : `Original: ${baselineRun.params.speed_mps}m/s, ${baselineRun.params.angle_deg}°`,
+        comparisonRun
+          ? 'Original (g=9.8)'
+          : `Original: ${baselineRun.params.speed_mps}m/s, ${baselineRun.params.angle_deg}°`,
         legendX + 10,
         legendY + 8
       );
     }
 
     if (comparisonRun) {
-      // Comparison legend item
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
       ctx.arc(legendX, legendY + 28, 4, 0, Math.PI * 2);
@@ -395,17 +482,79 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
       ctx.fillStyle = '#ffffff';
       ctx.font = '11px "Segoe UI", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(`Modified (g=${comparisonRun.params.gravity_mps2})`, legendX + 10, legendY + 31);
+      ctx.fillText(
+        `Modified (g=${comparisonRun.params.gravity_mps2})`,
+        legendX + 10,
+        legendY + 31
+      );
     }
 
     ctx.restore();
-  }, [baselineRun, comparisonRun, learningLevel, animProgress]);
+  }, [canvasDimensions, baselineRun, comparisonRun, learningLevel, activeRun]);
+
+  // 4. Main Animation & Render Loop
+  useEffect(() => {
+    let isRunning = true;
+
+    const loop = (timestamp: number) => {
+      if (!isRunning) return;
+
+      // Update ball animation progress
+      if (activeRun && animProgressRef.current < 1) {
+        if (!startTimeRef.current) startTimeRef.current = timestamp;
+        const durationMs = Math.min(
+          Math.max(activeRun.flight_time_s * 700, 1500),
+          4000
+        );
+        const elapsed = timestamp - startTimeRef.current;
+        animProgressRef.current = Math.min(elapsed / durationMs, 1);
+      }
+
+      // Check if camera zoom is still transitioning
+      const targetMaxX = Math.max(
+        baselineRun?.range_m ?? 0,
+        comparisonRun?.range_m ?? 0,
+        40
+      );
+      const targetMaxY = Math.max(
+        baselineRun?.max_height_m ?? 0,
+        comparisonRun?.max_height_m ?? 0,
+        10
+      );
+      const targetDomainX = targetMaxX * 1.16;
+      const targetDomainY = targetMaxY * 1.25;
+
+      const camera = currentDomainRef.current;
+      const cameraMoving =
+        Math.abs(camera.x - targetDomainX) > 0.1 ||
+        Math.abs(camera.y - targetDomainY) > 0.1;
+
+      renderFrame();
+
+      // Keep running if animation or camera lerp is in flight
+      if (animProgressRef.current < 1 || cameraMoving) {
+        rafRef.current = requestAnimationFrame(loop);
+      } else {
+        rafRef.current = null;
+      }
+    };
+
+    rafRef.current = requestAnimationFrame(loop);
+
+    return () => {
+      isRunning = false;
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current);
+      }
+    };
+  }, [activeRun, animateTrigger, baselineRun, comparisonRun, renderFrame]);
 
   return (
     <div
       ref={containerRef}
       style={{
         width: '100%',
+        maxWidth: '100%',
         display: 'flex',
         justifyContent: 'center',
         alignItems: 'center',
@@ -415,6 +564,7 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         border: '3px solid #334155',
         backgroundColor: '#16241d',
         position: 'relative',
+        boxSizing: 'border-box',
       }}
     >
       <canvas
@@ -422,64 +572,12 @@ export const ChalkboardCanvas: React.FC<ChalkboardCanvasProps> = ({
         style={{
           display: 'block',
           width: '100%',
+          maxWidth: '100%',
           touchAction: 'none',
+          boxSizing: 'border-box',
         }}
         title="ChalkTalk Trajectory Simulation Canvas"
       />
     </div>
   );
 };
-
-/**
- * Draws arrow head for vectors and axes.
- */
-function drawArrowHead(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  angle: number,
-  size: number = 6
-) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(angle);
-  ctx.fillStyle = ctx.strokeStyle;
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(-size, -size / 2);
-  ctx.lineTo(-size, size / 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
-}
-
-/**
- * Interpolates trajectory points for smooth continuous ball motion.
- */
-export function getInterpolatedPoint(
-  points: TrajectoryPoint[],
-  targetT: number
-): TrajectoryPoint | null {
-  if (!points || points.length === 0) return null;
-  if (targetT <= points[0].t) return points[0];
-  if (targetT >= points[points.length - 1].t) return points[points.length - 1];
-
-  for (let i = 0; i < points.length - 1; i++) {
-    const p1 = points[i];
-    const p2 = points[i + 1];
-    if (targetT >= p1.t && targetT <= p2.t) {
-      const dt = p2.t - p1.t;
-      if (dt <= 0) return p1;
-      const ratio = (targetT - p1.t) / dt;
-      return {
-        t: targetT,
-        x: p1.x + (p2.x - p1.x) * ratio,
-        y: p1.y + (p2.y - p1.y) * ratio,
-        vx: p1.vx + (p2.vx - p1.vx) * ratio,
-        vy: p1.vy + (p2.vy - p1.vy) * ratio,
-      };
-    }
-  }
-
-  return points[points.length - 1];
-}

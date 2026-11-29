@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { getInterpolatedPoint } from '../ChalkboardCanvas';
+import { getInterpolatedPoint, getNiceTickInterval } from '../ChalkboardCanvas';
 import { calculateTrajectory } from '../../engine/projectile';
 
 describe('ChalkboardCanvas Helpers', () => {
@@ -35,5 +35,16 @@ describe('ChalkboardCanvas Helpers', () => {
 
   it('handles empty points gracefully', () => {
     expect(getInterpolatedPoint([], 1)).toBeNull();
+  });
+
+  it('calculates clean, human-readable tick intervals across zoom ranges', () => {
+    // Zoomed in (domain ~ 15m)
+    expect(getNiceTickInterval(15, 4)).toBe(5);
+    // Baseline domain (~ 50m)
+    expect(getNiceTickInterval(50, 5)).toBe(10);
+    // Halved gravity domain (~ 100m)
+    expect(getNiceTickInterval(100, 5)).toBe(20);
+    // Large distance domain (~ 250m)
+    expect(getNiceTickInterval(250, 5)).toBe(50);
   });
 });

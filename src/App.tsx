@@ -140,7 +140,16 @@ export default function App() {
       : null;
 
   return (
-    <div style={{ maxWidth: '1050px', margin: '0 auto', padding: '1.25rem' }}>
+    <div
+      style={{
+        width: '100%',
+        maxWidth: '1050px',
+        margin: '0 auto',
+        padding: '1.25rem',
+        boxSizing: 'border-box',
+        overflowX: 'hidden',
+      }}
+    >
       {/* Top Header */}
       <header
         style={{
@@ -253,7 +262,7 @@ export default function App() {
       {/* Main Simulation Viewport */}
       <main style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '1.25rem' }}>
         {/* Chalkboard Canvas */}
-        <div style={{ position: 'relative' }}>
+        <div style={{ position: 'relative', width: '100%', maxWidth: '100%', boxSizing: 'border-box' }}>
           <ChalkboardCanvas
             baselineRun={state.baselineRun}
             comparisonRun={state.comparisonRun}
