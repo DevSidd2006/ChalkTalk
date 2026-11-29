@@ -32,6 +32,7 @@ export function DrawingLayer({
   const actionIndexRef = useRef(0);
   const isAnimatingRef = useRef(false);
   const activeSessionIdRef = useRef<string | null>(null);
+  const [activeSvg, setActiveSvg] = useState<string | null>(null);
   const [drawnElements, setDrawnElements] = useState<Array<{
     id: string;
     type: DrawingAction['type'];
@@ -50,6 +51,7 @@ export function DrawingLayer({
 
   const clearCanvas = useCallback(() => {
     setDrawnElements([]);
+    setActiveSvg(null);
     actionIndexRef.current = 0;
   }, []);
 
@@ -103,6 +105,10 @@ export function DrawingLayer({
           frameStartRef.current = null;
           onSessionComplete?.();
           return;
+        }
+
+        if (currentFrame.svgMarkup) {
+          setActiveSvg(currentFrame.svgMarkup);
         }
 
         while (actionIndexRef.current < currentFrame.actions.length) {
@@ -167,6 +173,27 @@ export function DrawingLayer({
       isAnimatingRef.current = false;
     };
   }, []);
+
+  if (activeSvg) {
+    return (
+      <div
+        className="drawing-overlay svg-diagram-layer"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          width: '100%',
+          height: '100%',
+          pointerEvents: 'none',
+          zIndex: 10,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '8px',
+        }}
+        dangerouslySetInnerHTML={{ __html: activeSvg }}
+      />
+    );
+  }
 
   return (
     <svg

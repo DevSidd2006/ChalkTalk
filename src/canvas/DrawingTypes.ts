@@ -37,6 +37,7 @@ export interface DrawingAction {
 
 export interface DrawingFrame {
   actions: DrawingAction[];
+  svgMarkup?: string; // optional rich sanitized <svg> diagram for conceptual lessons
   spokenPart: string; // chunk of speech to say while these actions draw
   delayMs?: number;   // pause after this frame before next
 }
