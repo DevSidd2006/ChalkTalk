@@ -293,6 +293,7 @@ export function useVoiceController(options: UseVoiceControllerOptions): VoiceCon
   const startListening = useCallback(async () => {
     // Barge-in: immediately halt any active narration before capturing mic
     cancelPending();
+    const recordingId = requestIdRef.current;
     latestRef.current.onError?.(null);
 
     if (
@@ -315,6 +316,10 @@ export function useVoiceController(options: UseVoiceControllerOptions): VoiceCon
           autoGainControl: true,
         },
       });
+      if (recordingId !== requestIdRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       setMicPermission('granted');
       streamRef.current = stream;
       chunksRef.current = [];
@@ -337,6 +342,11 @@ export function useVoiceController(options: UseVoiceControllerOptions): VoiceCon
         chunksRef.current = [];
         releaseStream();
 
+        if (recordingId !== requestIdRef.current) {
+          setMicState('Idle');
+          return;
+        }
+
         if (audioBlob.size === 0) {
           setMicState('Idle');
           return;
@@ -347,6 +357,7 @@ export function useVoiceController(options: UseVoiceControllerOptions): VoiceCon
       recorder.start();
       setMicState('Listening');
     } catch (err) {
+      if (recordingId !== requestIdRef.current) return;
       releaseStream();
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
