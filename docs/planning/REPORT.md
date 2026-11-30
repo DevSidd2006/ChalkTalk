@@ -1,6 +1,6 @@
 # ChalkTalk — Complete Architecture, Technical Contract & 3-Person Parallel Execution Report
 
-> **Sources Consolidated:** [idea.md](file:///C:/Users/Sid/ChalkTalk/idea.md), [prompt.md](file:///C:/Users/Sid/ChalkTalk/prompt.md), [research.md](file:///C:/Users/Sid/ChalkTalk/research.md), and [deploy.md](file:///C:/Users/Sid/ChalkTalk/deploy.md).
+> **Sources Consolidated:** [idea.md](idea.md), [prompt.md](prompt.md), [research.md](research.md), and [deploy.md](deploy.md).
 > **Objective:** Ship a complete, verifiable, zero-PII **ChalkTalk** projectile-motion prototype with **three engineers working concurrently without overlapping files or merge conflicts**.
 
 ---

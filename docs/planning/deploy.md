@@ -1,6 +1,6 @@
 # ChalkTalk — Deployment Plan (Vercel & AWS)
 
-This plan covers deploying ChalkTalk (from [prompt.md](file:///c:/Users/Sid/ChalkTalk/prompt.md) and [research.md](file:///c:/Users/Sid/ChalkTalk/research.md)) with **zero PII storage**, **low latency for Indian students** (Mumbai region), and **API-key security**.
+This plan covers deploying ChalkTalk (from [prompt.md](prompt.md) and [research.md](research.md)) with **zero PII storage**, **low latency for Indian students** (Mumbai region), and **API-key security**.
 
 ---
 
@@ -47,7 +47,7 @@ flowchart LR
    * `ALLOWED_ORIGIN` (restrict API routes to your production/preview domain).
 5. **Security & Abuse Controls:**
    * Add per-IP rate limiting (e.g., Upstash Redis or edge middleware sliding window) on `/api/*` so public demos don't burn through API credits.
-   * Keep **zero database/blob writes** for audio or transcripts to match [prompt.md](file:///c:/Users/Sid/ChalkTalk/prompt.md#L19).
+   * Keep **zero database/blob writes** for audio or transcripts to match [prompt.md](prompt.md#L19).
 
 ---
 

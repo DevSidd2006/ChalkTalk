@@ -1,0 +1,11 @@
+services:
+  chalktalk:
+    build: .
+    ports:
+      - "5173:5173"
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      NVIDIA_NIM_API_KEY: ${NVIDIA_NIM_API_KEY:-}
+      FISH_AUDIO_API_KEY: ${FISH_AUDIO_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-}
