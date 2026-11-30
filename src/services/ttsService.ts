@@ -26,6 +26,7 @@ const LANG_TO_SARVAM: Record<string, string> = {
 };
 
 let activeAudio: HTMLAudioElement | null = null;
+let cancelActiveAudio: (() => void) | null = null;
 let voicesLoaded = false;
 let voicesResolve: ((() => void)) | null = null;
 
@@ -264,7 +265,7 @@ async function geminiTTS(
   apiKey: string
 ): Promise<TTSResult> {
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-tts:generateContent`,
+    `https://generativelanguage.googleapis.com/v1beta/models/${PROVIDER_MODELS.gemini.ttsPrimary}:generateContent`,
     {
       method: 'POST',
       headers: {
@@ -374,17 +375,25 @@ export function playBase64Audio(base64: string, mimeType: string): Promise<void>
       stopTTS();
       const audio = new Audio(`data:${mimeType};base64,${base64}`);
       activeAudio = audio;
-      audio.onended = () => {
+      let settled = false;
+      const finish = (error?: unknown) => {
+        if (settled) return;
+        settled = true;
         if (activeAudio === audio) activeAudio = null;
-        resolve();
+        if (cancelActiveAudio === cancel) cancelActiveAudio = null;
+        if (error) reject(error);
+        else resolve();
+      };
+      const cancel = () => finish(Object.assign(new Error('Audio playback cancelled'), { name: 'AbortError' }));
+      cancelActiveAudio = cancel;
+      audio.onended = () => {
+        finish();
       };
       audio.onerror = (e) => {
-        if (activeAudio === audio) activeAudio = null;
-        reject(e);
+        finish(e);
       };
       audio.play().catch((err) => {
-        if (activeAudio === audio) activeAudio = null;
-        reject(err);
+        finish(err);
       });
     } catch (e) {
       reject(e);
@@ -396,12 +405,16 @@ export function playBase64Audio(base64: string, mimeType: string): Promise<void>
  * Stops any ongoing TTS playback (barge-in support).
  */
 export function stopTTS(): void {
+  const cancel = cancelActiveAudio;
+  cancelActiveAudio = null;
   if (activeAudio) {
     activeAudio.pause();
     activeAudio.currentTime = 0;
     activeAudio = null;
   }
+  cancel?.();
   if (typeof window !== 'undefined' && window.speechSynthesis) {
     window.speechSynthesis.cancel();
   }
 }
+import { PROVIDER_MODELS } from '../config/providers';

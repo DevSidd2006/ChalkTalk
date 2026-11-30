@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react';
 import type { DrawingAction, DrawingSession } from './DrawingTypes';
+import { sanitizeDrawingFrames } from './drawingValidation';
 
 const DEFAULT_COLOR = '#fbbf24'; // chalk amber
 const DEFAULT_LINE_WIDTH = 3;
@@ -54,6 +55,10 @@ export function DrawingLayer({
 
   const executeAction = useCallback(
     (action: DrawingAction) => {
+      if (action.type === 'clear') {
+        setDrawnElements([]);
+        return;
+      }
       setDrawnElements((prev) => [
         ...prev,
         {
@@ -79,6 +84,11 @@ export function DrawingLayer({
   const playSession = useCallback(
     (s: DrawingSession) => {
       if (isAnimatingRef.current) return;
+      const safeSession: DrawingSession = {
+        ...s,
+        frames: sanitizeDrawingFrames(s.frames).slice(0, 100),
+        currentFrame: Math.max(0, Math.min(s.currentFrame, Math.max(0, s.frames.length - 1))),
+      };
       isAnimatingRef.current = true;
       actionIndexRef.current = 0;
       setDrawnElements([]);
@@ -92,7 +102,7 @@ export function DrawingLayer({
 
         const elapsed = timestamp - frameStartRef.current;
 
-        const currentFrame = s.frames[s.currentFrame];
+        const currentFrame = safeSession.frames[safeSession.currentFrame];
         if (!currentFrame) {
           isAnimatingRef.current = false;
           frameStartRef.current = null;
@@ -114,11 +124,11 @@ export function DrawingLayer({
         if (actionIndexRef.current >= currentFrame.actions.length) {
           const frameDelay = currentFrame.delayMs ?? 800;
           if (elapsed >= actionIndexRef.current * 120 + frameDelay) {
-            onFrameComplete?.(s.currentFrame);
-            s.currentFrame += 1;
+            onFrameComplete?.(safeSession.currentFrame);
+            safeSession.currentFrame += 1;
             actionIndexRef.current = 0;
             frameStartRef.current = timestamp;
-            if (s.currentFrame >= s.frames.length) {
+            if (safeSession.currentFrame >= safeSession.frames.length) {
               isAnimatingRef.current = false;
               frameStartRef.current = null;
               onSessionComplete?.();

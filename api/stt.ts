@@ -1,7 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { LanguagePreference } from '../src/contracts/chalktalk.ts';
 import { applyApiHeaders } from '../src/server/cors.ts';
-import { transcribeAudioWithGemini, transcribeAudioWithNvidia } from '../src/server/geminiVoice.ts';
+import { transcribeAudioWithFallback } from '../src/server/geminiVoice.ts';
+import { enforceRateLimit } from '../src/server/rateLimit.ts';
 
 function parseLanguage(raw: unknown): LanguagePreference {
   if (raw === 'hi') return 'hi';
@@ -15,8 +16,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
     return;
   }
+  if (!enforceRateLimit(req, res, 'stt', 10)) return;
 
   const contentType = (req.headers['content-type'] as string | undefined) ?? '';
+  const contentLength = Number(req.headers['content-length'] ?? 0);
+  if (Number.isFinite(contentLength) && contentLength > 12 * 1024 * 1024) {
+    res.status(413).json({ error: 'AUDIO_TOO_LARGE' });
+    return;
+  }
   let audioBase64 = '';
   let mimeType = 'audio/webm';
   let language: LanguagePreference = 'hinglish';
@@ -26,6 +33,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     audioBase64 = typeof body.audioBase64 === 'string' ? body.audioBase64.trim() : '';
     mimeType = typeof body.mimeType === 'string' && body.mimeType.trim() ? body.mimeType.trim() : 'audio/webm';
     language = parseLanguage(body.language);
+  } else if (contentType.startsWith('application/octet-stream') || contentType.startsWith('audio/')) {
+    const body = Buffer.isBuffer(req.body)
+      ? req.body
+      : req.body instanceof Uint8Array
+        ? Buffer.from(req.body)
+        : null;
+    if (!body) {
+      res.status(400).json({ error: 'INVALID_AUDIO_BODY' });
+      return;
+    }
+    if (body.length > 8 * 1024 * 1024) {
+      res.status(413).json({ error: 'AUDIO_TOO_LARGE' });
+      return;
+    }
+    audioBase64 = body.toString('base64');
+    const queryMime = req.query.mimeType;
+    mimeType = typeof queryMime === 'string' ? queryMime : contentType.startsWith('audio/') ? contentType.split(';')[0] : 'audio/webm';
+    language = parseLanguage(req.query.language);
   } else if (contentType.startsWith('multipart/form-data')) {
     const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
     const boundary = boundaryMatch?.[1] ?? boundaryMatch?.[2];
@@ -52,12 +77,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(400).json({ error: 'MISSING_AUDIO_PART' });
     return;
   }
-
-  // Gemini is the preferred speech-to-text provider; NVIDIA is a recovery path.
-  let result = await transcribeAudioWithGemini({ audioBase64, mimeType, language }, process.env.GEMINI_API_KEY);
-  if (!result.ok && process.env.NVIDIA_NIM_API_KEY) {
-    result = await transcribeAudioWithNvidia({ audioBase64, mimeType, language }, process.env.NVIDIA_NIM_API_KEY);
+  if (audioBase64.length > 16 * 1024 * 1024) {
+    res.status(413).json({ error: 'AUDIO_TOO_LARGE' });
+    return;
   }
+
+  const result = await transcribeAudioWithFallback(
+    { audioBase64, mimeType, language },
+    { sarvam: process.env.SARVAM_API_KEY, gemini: process.env.GEMINI_API_KEY, nvidia: process.env.NVIDIA_NIM_API_KEY }
+  );
 
   if (!result.ok) {
     res.status(result.status).json({ error: result.error, detail: result.detail });

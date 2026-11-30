@@ -10,8 +10,10 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
+import type { LanguagePreference } from '../src/contracts/chalktalk.ts';
 import { applyApiHeaders } from '../src/server/cors.ts';
 import { synthesizeSpeechWithGemini } from '../src/server/geminiVoice.ts';
+import { enforceRateLimit } from '../src/server/rateLimit.ts';
 
 const FISH_TTS_URL = 'https://api.fish.audio/v1/tts';
 const SARVAM_TTS_URL = 'https://api.sarvam.ai/text-to-speech';
@@ -22,6 +24,20 @@ const LANG_TO_SARVAM: Record<string, string> = {
   en: 'en-IN',
 };
 
+interface TtsRequestBody {
+  text?: unknown;
+  language?: unknown;
+  provider?: unknown;
+}
+
+function parseLanguage(value: unknown): LanguagePreference {
+  return value === 'hi' || value === 'en' || value === 'hinglish' ? value : 'hinglish';
+}
+
+function parseProvider(value: unknown): 'fish' | 'sarvam' | 'gemini' | undefined {
+  return value === 'fish' || value === 'sarvam' || value === 'gemini' ? value : undefined;
+}
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
@@ -31,19 +47,26 @@ export default async function handler(
     res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
     return;
   }
+  if (!enforceRateLimit(req, res, 'tts', 30)) return;
 
-  let body: any;
+  let body: TtsRequestBody;
   try {
-    body = req.body;
+    body = req.body && typeof req.body === 'object' ? req.body as TtsRequestBody : {};
   } catch {
     res.status(400).json({ error: 'INVALID_REQUEST_BODY' });
     return;
   }
 
-  const { text, language = 'hinglish', provider } = body ?? {};
+  const { text } = body;
+  const language = parseLanguage(body.language);
+  const provider = parseProvider(body.provider);
 
   if (!text || typeof text !== 'string') {
     res.status(400).json({ error: 'TEXT_REQUIRED' });
+    return;
+  }
+  if (text.length > 4_000) {
+    res.status(413).json({ error: 'TEXT_TOO_LARGE' });
     return;
   }
 

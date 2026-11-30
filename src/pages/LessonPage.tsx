@@ -3,7 +3,8 @@
  *
  * Complete pipeline:
  *   Mic → STT → AI Tutor (LLM) → StructuredAction + DrawingFrames + SpokenReply
- *       → Physics Reducer (canvas animation) + TTS (speech) + TldrawDrawingLayer (chalkboard annotations)
+ *       → Physics Reducer (canvas animation) + LessonPlaybackController (narration/timeline)
+ *         + ChalkScriptSvgLayer (validated generative chalkboard annotations)
  *       → Chat transcript (user bubbles, assistant captions, simulation cards, Socratic Q&A)
  *
  * The tutor draws on the chalkboard in real time while speaking — exactly like FeynmanAI.
@@ -11,7 +12,7 @@
 
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ChalkboardCanvas } from '../canvas/ChalkboardCanvas';
-import { DrawingLayer } from '../canvas/DrawingLayer';
+import { ChalkScriptSvgLayer } from '../canvas/ChalkScriptSvgLayer';
 import { ChatView } from '../components/chat/ChatView';
 import { VoiceOrb } from '../components/VoiceOrb';
 import {
@@ -21,17 +22,82 @@ import {
 import { useVoicePipeline } from '../voice/useVoicePipeline';
 import { registerDefaultConcepts } from '../simulations';
 import type { ChatMessage } from '../components/chat/types';
-import type { StructuredAction } from '../contracts/chalktalk';
-import type { DrawingFrame } from '../canvas/DrawingTypes';
+import type { SimulationState, StructuredAction } from '../contracts/chalktalk';
+import type { LessonVisualSegment } from '../canvas/DrawingTypes';
+import type { ChalkScriptSegment } from '../contracts/chalkScript';
+import { normalizeDrawingPayload } from '../services/chalkScriptAdapter';
+import { plotQuadratic } from '../mathematics/graph';
+import { pendulumEngine, waveEngine } from '../simulations/physics/kinematics';
+import { reflectionEngine, refractionEngine } from '../simulations/physics/optics';
+import { visibleObjectIds } from '../scene/visibleObjectIds';
 import '../styles/chalkboard.css';
 
 registerDefaultConcepts();
 
 const nanoId = () => Math.random().toString(36).slice(2, 11);
 
+function quadraticLessonSegments(a: number): ChalkScriptSegment[] {
+  const raw = plotQuadratic({ a, b: 0, c: 0 }, { minX: -4, maxX: 4, samples: 61, maxAbsY: 8 });
+  const points = raw.map((point) => ({
+    x: 120 + ((point.x + 4) / 8) * 760,
+    y: 520 - ((point.y + 2) / 10) * 380,
+  }));
+  return normalizeDrawingPayload([{
+    id: 'quadratic-control-scene',
+    actions: [
+      { type: 'board.clear' },
+      { type: 'object.create', object: { id: 'quadratic-axes', kind: 'axes', geometry: {}, position: { x: 120, y: 520 }, style: { stroke: '#fbbf24', strokeWidth: 3 } } },
+      { type: 'object.create', object: { id: 'quadratic-curve', kind: 'graph', geometry: {}, style: { stroke: '#60a5fa', strokeWidth: 4 } } },
+      { type: 'graph.plot', target: 'quadratic-curve', series: [{ label: `y = ${a}x²`, points }] },
+      { type: 'object.create', object: { id: 'quadratic-label', kind: 'equation', geometry: { latex: `y = ${a}x²` }, position: { x: 150, y: 90 }, style: { stroke: '#f8fafc', strokeWidth: 2 } } },
+    ],
+    narration: { text: `The coefficient a is ${a}.` },
+    delayMs: 250,
+  }]);
+}
+
+function opticsLessonSegments(concept: 'reflection' | 'refraction', angle: number, n2: number): ChalkScriptSegment[] {
+  const radians = angle * Math.PI / 180;
+  const refracted = concept === 'refraction'
+    ? Number(refractionEngine.compute({ incident_angle_deg: angle, n1: 1, n2 }).metrics.refracted_angle_deg)
+    : angle;
+  const refractedRadians = refracted * Math.PI / 180;
+  const incidentEnd = { x: 500 - Math.sin(radians) * 260, y: 500 - Math.cos(radians) * 260 };
+  const outgoingEnd = concept === 'reflection'
+    ? { x: 500 + Math.sin(radians) * 260, y: 500 - Math.cos(radians) * 260 }
+    : { x: 500 + Math.sin(refractedRadians) * 260, y: 500 + Math.cos(refractedRadians) * 260 };
+  const model = concept === 'reflection' ? reflectionEngine.compute({ incident_angle_deg: angle }) : refractionEngine.compute({ incident_angle_deg: angle, n1: 1, n2 });
+  const outgoingLabel = concept === 'reflection' ? `reflected angle = ${Number(model.metrics.reflected_angle_deg).toFixed(1)}°` : `refracted angle = ${Number(model.metrics.refracted_angle_deg).toFixed(1)}°`;
+  return normalizeDrawingPayload([{
+    id: `${concept}-control-scene`,
+    actions: [
+      { type: 'board.clear' },
+      { type: 'object.create', object: { id: 'optics-boundary', kind: 'line', geometry: { points: [{ x: 100, y: 500 }, { x: 900, y: 500 }] }, style: { stroke: '#f8fafc', strokeWidth: 5 } } },
+      { type: 'object.create', object: { id: 'optics-normal', kind: 'dashed', geometry: { points: [{ x: 500, y: 120 }, { x: 500, y: 880 }] }, style: { stroke: '#94a3b8', strokeWidth: 3 } } },
+      { type: 'object.create', object: { id: 'incident-ray', kind: 'arrow', geometry: { points: [incidentEnd, { x: 500, y: 500 }] }, style: { stroke: '#60a5fa', strokeWidth: 5 }, semanticRole: 'incident_ray' } },
+      { type: 'object.create', object: { id: 'outgoing-ray', kind: 'arrow', geometry: { points: [{ x: 500, y: 500 }, outgoingEnd] }, style: { stroke: '#4ade80', strokeWidth: 5 }, semanticRole: concept === 'reflection' ? 'reflected_ray' : 'refracted_ray' } },
+      { type: 'object.create', object: { id: 'optics-equation', kind: 'equation', geometry: { latex: concept === 'reflection' ? `i = r = ${angle}°` : `n_1 sin(i) = n_2 sin(r)` }, position: { x: 150, y: 100 }, style: { stroke: '#f8fafc' } } },
+      { type: 'drawText', x: 150, y: 180, text: outgoingLabel, color: '#f8fafc', fontSize: 22 },
+    ],
+    delayMs: 200,
+  }]);
+}
+
+function motionLessonSegments(concept: 'simple_pendulum' | 'sinusoidal_wave', parameter: number): ChalkScriptSegment[] {
+  if (concept === 'sinusoidal_wave') {
+    const run = waveEngine.compute({ amplitude_m: 1, wavelength_m: 4, frequency_hz: parameter, duration_s: 2, samples: 61 });
+    const points = (run.points ?? []).map((point) => ({ x: 150 + Number(point.t) / 2 * 700, y: 360 - Number(point.displacement_m) * 130 }));
+    return normalizeDrawingPayload([{ actions: [{ type: 'board.clear' }, { type: 'object.create', object: { id: 'wave-control-curve', kind: 'graph', geometry: { series: [{ label: 'wave', points }] }, style: { stroke: '#c084fc', strokeWidth: 4 } } }, { type: 'object.create', object: { id: 'wave-control-label', kind: 'equation', geometry: { latex: `v = fλ, f = ${parameter.toFixed(2)} Hz` }, position: { x: 180, y: 100 }, style: { stroke: '#f8fafc' } } }], delayMs: 150 }]);
+  }
+  const run = pendulumEngine.compute({ length_m: parameter, gravity_mps2: 9.8, amplitude_deg: 10, duration_s: 4, samples: 61 });
+  const points = (run.points ?? []).map((point) => ({ x: 500 + Number(point.bob_x_m) * 140, y: 180 + Number(point.bob_height_m) * 140 }));
+  return normalizeDrawingPayload([{ actions: [{ type: 'board.clear' }, { type: 'object.create', object: { id: 'pendulum-control-path', kind: 'polyline', geometry: { points }, style: { stroke: '#f87171', strokeWidth: 4 }, semanticRole: 'pendulum_motion' } }, { type: 'object.create', object: { id: 'pendulum-control-label', kind: 'equation', geometry: { latex: `T = 2π√(L/g), L = ${parameter.toFixed(2)} m` }, position: { x: 170, y: 100 }, style: { stroke: '#f8fafc' } } }], delayMs: 150 }]);
+}
+
 function actionToChatMessage(
   action: StructuredAction,
-  state: any
+  state: SimulationState,
+  onSocraticAnswer: (text: string) => void
 ): ChatMessage | null {
   const { spoken_reply, action_type, socratic, ambiguity } = action;
 
@@ -60,9 +126,7 @@ function actionToChatMessage(
       socratic: {
         question: socratic.next_question || socratic.feedback || spoken_reply,
         stage: resolved as 'awaiting_answer' | 'hint_given' | 'mastered',
-        onAnswer: () => {
-          // Handled by parent
-        },
+        onAnswer: onSocraticAnswer,
       },
       createdAt: Date.now(),
     };
@@ -78,6 +142,22 @@ function actionToChatMessage(
     };
   }
 
+  if (action_type === 'create_concept_simulation' || action_type === 'modify_concept_parameter') {
+    return {
+      id: nanoId(),
+      role: 'assistant',
+      type: 'simulation',
+      content: spoken_reply,
+      conceptSimulation: {
+        concept: action.concept,
+        baseline: state.conceptBaselineRun,
+        comparison: state.conceptComparisonRun,
+        deltas: state.conceptDeltas,
+      },
+      createdAt: Date.now(),
+    };
+  }
+
   // create_simulation or modify_parameter → simulation message
   return {
     id: nanoId(),
@@ -87,7 +167,7 @@ function actionToChatMessage(
     simulation: {
       baseline: state.baselineRun ?? null,
       comparison: state.comparisonRun ?? null,
-      deltas: (state.deltas ?? null) as { [key: string]: number } | null,
+      deltas: state.deltas,
     },
     createdAt: Date.now(),
   };
@@ -99,13 +179,14 @@ export default function LessonPage() {
   stateRef.current = state;
   const [animateTrigger, setAnimateTrigger] = useState(0);
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-  const [drawingSession, setDrawingSession] = useState<{
-    frames: DrawingFrame[];
-    language: 'hinglish' | 'hi' | 'en';
-    autoPlay: boolean;
-  } | null>(null);
+  const [chalkScriptSegments, setChalkScriptSegments] = useState<ChalkScriptSegment[]>([]);
   const commandRef = useRef<HTMLInputElement>(null);
-  const conceptRef = useRef<string | null>(null);
+  const [currentConcept, setCurrentConcept] = useState<string | null>(null);
+  const [quadraticA, setQuadraticA] = useState(1);
+  const [opticsAngle, setOpticsAngle] = useState(30);
+  const [refractionN2, setRefractionN2] = useState(1.5);
+  const [waveFrequency, setWaveFrequency] = useState(1);
+  const [pendulumLength, setPendulumLength] = useState(1);
 
   const level = state.learningLevel;
   const language = state.language;
@@ -118,7 +199,8 @@ export default function LessonPage() {
     currentParams: state.comparisonRun?.params ?? state.baselineRun?.params ?? null,
     pendingClarification: state.pendingClarification,
     activeQuestion: state.activeQuestion,
-    currentConcept: conceptRef.current,
+    currentConcept,
+    boardObjectIds: visibleObjectIds(chalkScriptSegments),
     apiKey,
     onTranscript: (transcript) => {
       dispatch({ type: 'SET_TRANSCRIPT', payload: transcript });
@@ -159,16 +241,26 @@ export default function LessonPage() {
       });
       stateRef.current = nextState;
       dispatch({ type: 'APPLY_STRUCTURED_ACTION', payload: action });
-      if (action.concept) conceptRef.current = action.concept;
+      if (action.concept) setCurrentConcept(action.concept);
+      if (action.boardActions?.length) {
+        const boardSegment: ChalkScriptSegment = {
+          id: `board-context-${nanoId()}`,
+          actions: action.boardActions,
+        };
+        const clearsBoard = action.boardActions.some((boardAction) => boardAction.type === 'board.clear');
+        setChalkScriptSegments((previous) => (clearsBoard ? [boardSegment] : [...previous, boardSegment]).slice(-100));
+      }
 
       if (
         action.action_type === 'create_simulation' ||
-        action.action_type === 'modify_parameter'
+        action.action_type === 'modify_parameter' ||
+        action.action_type === 'create_concept_simulation' ||
+        action.action_type === 'modify_concept_parameter'
       ) {
         setAnimateTrigger((v) => v + 1);
       }
 
-      const msg = actionToChatMessage(action, nextState);
+      const msg = actionToChatMessage(action, nextState, handleSocraticAnswer);
       if (msg) {
         setChatHistory((prev) => [...prev, msg]);
       }
@@ -185,15 +277,21 @@ export default function LessonPage() {
             socratic: {
               question: activeQ,
               stage: 'awaiting_answer',
-              onAnswer: () => {},
+              onAnswer: handleSocraticAnswer,
             },
             createdAt: Date.now(),
           },
         ]);
       }
     },
-    onDrawingFrames: (frames: DrawingFrame[]) => {
-      setDrawingSession({ frames, language, autoPlay: true });
+    onDrawingFrames: (frames: LessonVisualSegment[]) => {
+      const incoming = normalizeDrawingPayload(frames);
+      if (incoming.length === 0) return;
+      const clearsBoard = incoming.some((segment) => segment.actions.some((action) => action.type === 'board.clear'));
+      setChalkScriptSegments((previous) => {
+        const next = clearsBoard ? incoming : [...previous, ...incoming];
+        return next.slice(-100);
+      });
     },
     onSpokenReply: () => {
       // Handled via onCaption
@@ -228,16 +326,89 @@ export default function LessonPage() {
     [voice]
   );
 
+  const handleClearSession = useCallback(() => {
+    voice.cancelPending();
+    dispatch({ type: 'CLEAR_SESSION' });
+    setChatHistory([]);
+    setChalkScriptSegments([]);
+    setCurrentConcept(null);
+    setQuadraticA(1);
+    setOpticsAngle(30);
+    setRefractionN2(1.5);
+    setWaveFrequency(1);
+    setPendulumLength(1);
+  }, [voice]);
+
+  const applyConceptDelta = useCallback((concept: string, param: string, value: number) => {
+    if (!stateRef.current.conceptBaselineRun) return;
+    const action: StructuredAction = {
+      action_type: 'modify_concept_parameter',
+      concept,
+      learning_level: level,
+      parameters: null,
+      conceptParameters: {},
+      conceptDelta: { param, operation: 'set', value },
+      delta: null,
+      ambiguity: { is_ambiguous: false, field: null, candidates: [], question: null },
+      socratic: null,
+      spoken_reply: 'Parameter updated.',
+    };
+    const nextState = simulationReducer(stateRef.current, { type: 'APPLY_STRUCTURED_ACTION', payload: action });
+    stateRef.current = nextState;
+    dispatch({ type: 'APPLY_STRUCTURED_ACTION', payload: action });
+    setAnimateTrigger((current) => current + 1);
+    setChatHistory((previous) => {
+      const payload = {
+        concept,
+        baseline: nextState.conceptBaselineRun,
+        comparison: nextState.conceptComparisonRun,
+        deltas: nextState.conceptDeltas,
+      };
+      const last = previous.at(-1);
+      if (last?.type === 'simulation' && last.conceptSimulation?.concept === concept) {
+        return [...previous.slice(0, -1), { ...last, content: nextState.caption, conceptSimulation: payload }];
+      }
+      return [...previous, {
+        id: nanoId(),
+        role: 'assistant',
+        type: 'simulation',
+        content: nextState.caption,
+        conceptSimulation: payload,
+        createdAt: Date.now(),
+      }];
+    });
+  }, [level]);
+
+  const handleQuadraticChange = useCallback((value: number) => {
+    setQuadraticA(value);
+    setChalkScriptSegments(quadraticLessonSegments(value));
+  }, []);
+
+  const handleOpticsChange = useCallback((angle: number, n2: number) => {
+    setOpticsAngle(angle);
+    setRefractionN2(n2);
+    if (currentConcept === 'reflection' || currentConcept === 'refraction') {
+      setChalkScriptSegments(opticsLessonSegments(currentConcept, angle, n2));
+      if (angle !== opticsAngle) applyConceptDelta(currentConcept, 'incident_angle_deg', angle);
+      if (currentConcept === 'refraction' && n2 !== refractionN2) applyConceptDelta(currentConcept, 'n2', n2);
+    }
+  }, [applyConceptDelta, currentConcept, opticsAngle, refractionN2]);
+
+  const handleMotionChange = useCallback((value: number) => {
+    if (currentConcept === 'sinusoidal_wave') {
+      setWaveFrequency(value);
+      setChalkScriptSegments(motionLessonSegments(currentConcept, value));
+      applyConceptDelta(currentConcept, 'frequency_hz', value);
+    } else if (currentConcept === 'simple_pendulum') {
+      setPendulumLength(value);
+      setChalkScriptSegments(motionLessonSegments(currentConcept, value));
+      applyConceptDelta(currentConcept, 'length_m', value);
+    }
+  }, [applyConceptDelta, currentConcept]);
+
   const handleReplay = useCallback(() => {
     setAnimateTrigger((v) => v + 1);
   }, []);
-
-  // When drawing session completes, clear it
-  useEffect(() => {
-    if (drawingSession && !drawingSession.autoPlay) {
-      setDrawingSession(null);
-    }
-  }, [drawingSession]);
 
   // Focus typed input when mic is denied or an error is present
   useEffect(() => {
@@ -277,9 +448,12 @@ export default function LessonPage() {
             onSocraticAnswer={handleSocraticAnswer}
             onReplaySimulation={handleReplay}
           />
+          <button className="button clear-session-button" type="button" onClick={handleClearSession}>
+            Clear session
+          </button>
         </aside>
 
-        {/* ---------- Right: Canvas + Tldraw DrawingLayer ---------- */}
+        {/* ---------- Right: deterministic simulation + generative ChalkScript board ---------- */}
         <main className="stage stage-clean" aria-label="Lesson board">
           <div
             className="canvas-container"
@@ -297,29 +471,45 @@ export default function LessonPage() {
               comparisonRun={state.comparisonRun}
               learningLevel={level}
               animateTrigger={animateTrigger}
-              concept={conceptRef.current ?? null}
+              concept={currentConcept}
             />
-            <DrawingLayer
-              session={
-                drawingSession
-                  ? {
-                      id: 'current',
-                      frames: drawingSession.frames,
-                      currentFrame: 0,
-                      isPlaying: true,
-                      isPaused: false,
-                    }
-                  : null
-              }
-              onFrameComplete={() => {}}
-              onSessionComplete={() => {
-                setDrawingSession((s) =>
-                  s && s.autoPlay ? { ...s, autoPlay: false } : s
-                );
-              }}
-              width={900}
-              height={480}
+            <ChalkScriptSvgLayer
+              segments={chalkScriptSegments}
+              active={chalkScriptSegments.length > 0}
             />
+            {currentConcept === 'quadratic_function' && (
+              <label className="quadratic-control" htmlFor="quadratic-a">
+                <span>Adjust a in y = ax²</span>
+                <input
+                  id="quadratic-a"
+                  type="range"
+                  min="-2"
+                  max="2"
+                  step="0.25"
+                  value={quadraticA}
+                  onChange={(event) => handleQuadraticChange(Number(event.target.value))}
+                />
+                <output>{quadraticA}</output>
+              </label>
+            )}
+            {(currentConcept === 'reflection' || currentConcept === 'refraction') && (
+              <label className="optics-control" htmlFor="optics-angle">
+                <span>Incident angle</span>
+                <input id="optics-angle" type="range" min="0" max="85" step="1" value={opticsAngle} onChange={(event) => handleOpticsChange(Number(event.target.value), refractionN2)} />
+                <output>{opticsAngle}°</output>
+                {currentConcept === 'refraction' && <><span>n₂</span><input aria-label="Second medium refractive index" type="range" min="1" max="2.5" step="0.05" value={refractionN2} onChange={(event) => handleOpticsChange(opticsAngle, Number(event.target.value))} /><output>{refractionN2.toFixed(2)}</output></>}
+              </label>
+            )}
+            {currentConcept === 'sinusoidal_wave' && (
+              <label className="motion-control" htmlFor="wave-frequency">
+                <span>Frequency</span><input id="wave-frequency" type="range" min="0.5" max="3" step="0.25" value={waveFrequency} onChange={(event) => handleMotionChange(Number(event.target.value))} /><output>{waveFrequency.toFixed(2)} Hz</output>
+              </label>
+            )}
+            {currentConcept === 'simple_pendulum' && (
+              <label className="motion-control" htmlFor="pendulum-length">
+                <span>Length</span><input id="pendulum-length" type="range" min="0.5" max="2" step="0.1" value={pendulumLength} onChange={(event) => handleMotionChange(Number(event.target.value))} /><output>{pendulumLength.toFixed(1)} m</output>
+              </label>
+            )}
           </div>
         </main>
       </div>

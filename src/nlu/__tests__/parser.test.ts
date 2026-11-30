@@ -14,6 +14,103 @@ function wordCount(text: string): number {
 }
 
 describe('parser.ts — StructuredAction validation', () => {
+  it('recognizes conceptual topics in the zero-key fallback', () => {
+    const pythagoras = runLocalFallback({
+      transcript: 'Pythagoras theorem visually samjhao',
+      learningLevel: '8_12',
+      language: 'hinglish',
+      currentParams: null,
+      pendingClarification: null,
+      activeQuestion: null,
+    });
+    expect(pythagoras.action_type).toBe('unsupported');
+    expect(pythagoras.concept).toBe('pythagorean_theorem');
+
+    const photosynthesis = runLocalFallback({
+      transcript: 'Photosynthesis ka animation dikhao',
+      learningLevel: '4_7',
+      language: 'hinglish',
+      currentParams: null,
+      pendingClarification: null,
+      activeQuestion: null,
+    });
+    expect(photosynthesis.action_type).toBe('unsupported');
+    expect(photosynthesis.concept).toBe('photosynthesis');
+  });
+
+  it('keeps conceptual follow-ups on the current topic offline', () => {
+    const action = runLocalFallback({
+      transcript: 'Why does this happen?',
+      learningLevel: '8_12',
+      language: 'en',
+      currentParams: null,
+      pendingClarification: null,
+      activeQuestion: null,
+      currentConcept: 'photosynthesis',
+    });
+    expect(action.action_type).toBe('unsupported');
+    expect(action.concept).toBe('photosynthesis');
+  });
+
+  it('routes pendulum and wave requests to distinct concepts', () => {
+    const pendulum = runLocalFallback({ transcript: 'Explain a pendulum', learningLevel: '8_12', language: 'en', currentParams: null, pendingClarification: null, activeQuestion: null });
+    const wave = runLocalFallback({ transcript: 'Show a sinusoidal wave', learningLevel: '8_12', language: 'en', currentParams: null, pendingClarification: null, activeQuestion: null });
+    expect(pendulum.concept).toBe('simple_pendulum');
+    expect(wave.concept).toBe('sinusoidal_wave');
+  });
+
+  it('creates a bounded deterministic visual spec for arbitrary function graphs', () => {
+    const action = runLocalFallback({
+      transcript: 'Plot y = 1 / x and show the graph',
+      learningLevel: '8_12',
+      language: 'en',
+      currentParams: null,
+      pendingClarification: null,
+      activeQuestion: null,
+    });
+    expect(action.concept).toBe('function_graph');
+    expect(action.visual).toEqual({ kind: 'function_graph', expression: '1/x', minX: -6, maxX: 6 });
+  });
+
+  it('routes a numeric follow-up to a registered concept parameter', () => {
+    const action = runLocalFallback({
+      transcript: 'Set frequency to 2',
+      learningLevel: '8_12',
+      language: 'en',
+      currentParams: null,
+      pendingClarification: null,
+      activeQuestion: null,
+      currentConcept: 'sinusoidal_wave',
+    });
+    expect(action.action_type).toBe('modify_concept_parameter');
+    expect(action.conceptDelta).toEqual({ param: 'frequency_hz', operation: 'set', value: 2 });
+  });
+
+  it('preserves only bounded function-graph visual metadata from model output', () => {
+    const action = parseStructuredAction({
+      action_type: 'unsupported',
+      concept: 'function_graph',
+      visual: { kind: 'function_graph', expression: 'sin(x)', minX: -4, maxX: 4 },
+      spoken_reply: 'Plotting the function',
+    }, '8_12');
+    expect(action.visual?.expression).toBe('sin(x)');
+    expect(action.visual?.minX).toBe(-4);
+  });
+
+  it('keeps validated board actions while rejecting malformed ones', () => {
+    const action = parseStructuredAction({
+      action_type: 'unsupported',
+      concept: 'reflection',
+      board_actions: [
+        { type: 'object.highlight', target: 'incident-ray', color: '#fbbf24' },
+        { type: 'object.update', target: 'incident-ray', patches: { style: { opacity: 0.8 } } },
+        { type: 'object.update', target: '', patches: {} },
+      ],
+      spoken_reply: 'I will highlight that ray.',
+    }, '8_12');
+    expect(action.boardActions).toHaveLength(2);
+  });
+
   it('parses valid fenced JSON and enforces < 10 words on spoken_reply', () => {
     const raw = `\`\`\`json
     {

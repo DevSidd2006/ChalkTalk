@@ -11,6 +11,7 @@ button:disabled{cursor:not-allowed;opacity:.5}
 .button:hover:not(:disabled){background:#345740}
 .button-primary{background:#1f8a59;border-color:#32a974;color:white}
 .button-primary:hover:not(:disabled){background:#176e46}
+.clear-session-button{margin:8px 14px 14px;width:calc(100% - 28px);background:transparent;border-color:#7c8b80;color:#d7e5d9}
 
 /* Lesson shell */
 .app-shell{width:min(100%,1440px);margin:auto;padding:clamp(12px,2vw,24px)}
@@ -118,6 +119,10 @@ button:disabled{cursor:not-allowed;opacity:.5}
 .sim-row{display:flex;gap:12px;font-size:.85rem;color:#b9d4c2}
 .sim-row strong{color:#7dd3fc}
 .sim-row.delta-row{color:#fcd071;border-top:1px solid #223629;padding-top:6px;margin-top:4px}
+.concept-metric-grid{display:grid;grid-template-columns:auto repeat(auto-fit,minmax(92px,1fr));gap:6px 10px;align-items:center;font-size:.78rem;color:#b9d4c2}
+.concept-metric-grid strong{color:#7dd3fc;text-transform:capitalize}
+.concept-metric-grid.comparison-row{border-top:1px solid #223629;margin-top:6px;padding-top:6px}
+.concept-metric-grid.delta-row{border-top:1px solid #223629;margin-top:6px;padding-top:6px;color:#fcd071}
 .sim-replay{margin-top:8px;width:100%}
 
 /* Socratic bubble */
@@ -139,6 +144,16 @@ button:disabled{cursor:not-allowed;opacity:.5}
 .canvas-container > div:not(.tldraw-layer) canvas{width:100%;height:100%;display:block;background:#ffffff}
 .canvas-container .tldraw-layer canvas{background:transparent!important}
 .drawing-overlay{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:10}
+.quadratic-control{position:absolute;right:16px;bottom:16px;z-index:20;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid rgba(251,191,36,.5);border-radius:8px;background:rgba(15,23,42,.9);color:#f8fafc;font-size:12px}
+.quadratic-control input{accent-color:#60a5fa;min-width:120px}
+.quadratic-control output{min-width:28px;text-align:right;font-weight:700}
+.optics-control{position:absolute;right:16px;bottom:16px;z-index:20;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid rgba(74,222,128,.5);border-radius:8px;background:rgba(15,23,42,.9);color:#f8fafc;font-size:12px}
+.optics-control input{accent-color:#4ade80;min-width:90px}
+.optics-control output{min-width:32px;text-align:right;font-weight:700}
+.motion-control{position:absolute;right:16px;bottom:16px;z-index:20;display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid rgba(192,132,252,.5);border-radius:8px;background:rgba(15,23,42,.9);color:#f8fafc;font-size:12px}
+.motion-control input{accent-color:#c084fc;min-width:120px}
+.motion-control output{min-width:52px;text-align:right;font-weight:700}
+@media (prefers-reduced-motion: reduce){.drawing-overlay{transition:none!important}.quadratic-control input{scroll-behavior:auto}}
 
 /* VoiceOrb compatibility with useVoicePipeline */
 .voice-orb-wrap{display:flex;flex-direction:column;align-items:center;gap:10px;padding:8px 0 4px}

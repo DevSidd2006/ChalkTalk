@@ -16,9 +16,9 @@ import type {
   StructuredAction,
   PendingClarification,
 } from '../contracts/chalktalk';
-import { getAITutorResponse } from '../services/aiTutorService';
-import { playBase64Audio, speak, stopTTS } from '../services/ttsService';
-import type { DrawingFrame } from '../canvas/DrawingTypes';
+import { generateFallbackDrawingFrames, getAITutorResponse } from '../services/aiTutorService';
+import type { LessonVisualSegment } from '../canvas/DrawingTypes';
+import { LessonPlaybackController } from './lessonPlaybackController';
 
 interface UseVoicePipelineOptions {
   learningLevel: LearningLevel;
@@ -27,10 +27,11 @@ interface UseVoicePipelineOptions {
   pendingClarification: PendingClarification | null;
   activeQuestion: string | null;
   currentConcept?: string | null;
+  boardObjectIds?: string[];
   onTranscript: (transcript: string) => void;
   onCaption: (caption: string) => void;
   onAction: (action: StructuredAction) => void;
-  onDrawingFrames: (frames: DrawingFrame[]) => void;
+  onDrawingFrames: (frames: LessonVisualSegment[]) => void;
   onSpokenReply: (reply: string) => void;
   onError: (message: string | null) => void;
   apiKey?: string;
@@ -47,6 +48,15 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
 
   const latest = useRef(options);
   latest.current = options;
+  const playbackRef = useRef<LessonPlaybackController | null>(null);
+  if (!playbackRef.current) {
+    playbackRef.current = new LessonPlaybackController({
+      onCaption: (caption) => latest.current.onCaption(caption),
+      onDrawingFrames: (frames) => latest.current.onDrawingFrames(frames),
+      onSpokenReply: (reply) => latest.current.onSpokenReply(reply),
+      onSpeaking: setIsSpeaking,
+    });
+  }
 
   const capture = useRef<{
     stream: MediaStream;
@@ -54,10 +64,10 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
     audioChunks: Blob[];
   } | null>(null);
   const generationRef = useRef(0);
+  const requestRef = useRef<AbortController | null>(null);
 
   const stopNarration = useCallback(() => {
-    stopTTS();
-    setIsSpeaking(false);
+    playbackRef.current?.stop();
   }, []);
 
   const stopCapture = useCallback(() => {
@@ -71,6 +81,8 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
 
   const cancelPending = useCallback(() => {
     generationRef.current += 1;
+    requestRef.current?.abort();
+    requestRef.current = null;
     stopCapture();
     stopNarration();
     setMicState('Idle');
@@ -122,15 +134,16 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
         latest.current.onError?.(null);
 
         let transcript = '';
+        const requestController = new AbortController();
+        requestRef.current?.abort();
+        requestRef.current = requestController;
         try {
-          const form = new FormData();
-          form.append('audio', audioBlob, mime.includes('mp4') ? 'audio.mp4' : 'audio.webm');
-          form.append('language', latest.current.language);
-
-          const sttResponse = await fetch('/api/stt', {
+          const query = new URLSearchParams({ language: latest.current.language, mimeType: mime });
+          const sttResponse = await fetch(`/api/stt?${query.toString()}`, {
             method: 'POST',
-            body: form,
-            signal: AbortSignal.timeout(45_000),
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: audioBlob,
+            signal: requestController.signal,
           });
 
           if (sttResponse.ok) {
@@ -140,6 +153,7 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
             throw new Error('STT unavailable');
           }
         } catch (sttError) {
+          if (requestController.signal.aborted) return;
           // Provider fallbacks belong on the server. Never call NVIDIA directly
           // from the browser because its endpoint does not permit client CORS.
           console.error('STT route failed:', sttError);
@@ -168,6 +182,13 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
               pendingClarification: latest.current.pendingClarification,
               activeQuestion: latest.current.activeQuestion,
               currentConcept: latest.current.currentConcept,
+              boardObjectIds: latest.current.boardObjectIds,
+              signal: requestController.signal,
+              onSegment: (frame) => {
+                if (gen === generationRef.current && !requestController.signal.aborted) {
+                  latest.current.onDrawingFrames([frame]);
+                }
+              },
             },
             options.apiKey
           );
@@ -175,28 +196,11 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
           if (gen !== generationRef.current) return;
 
           latest.current.onAction(result.action);
-          latest.current.onCaption(result.spokenReply);
-          latest.current.onDrawingFrames(result.drawingFrames);
-          latest.current.onSpokenReply(result.spokenReply);
+          await playbackRef.current?.play({ ...result, language: latest.current.language, apiKey: options.apiKey });
 
           setMicState(
             result.action.action_type === 'clarify' ? 'Asking' : 'Updating'
           );
-
-          if (result.audioBase64) {
-            setIsSpeaking(true);
-            try {
-              await playBase64Audio(result.audioBase64, result.audioMime ?? 'audio/wav');
-            } catch {
-              await speak(result.spokenReply, latest.current.language, options.apiKey, true);
-            } finally {
-              setIsSpeaking(false);
-            }
-          } else if (result.spokenReply.trim()) {
-            setIsSpeaking(true);
-            await speak(result.spokenReply, latest.current.language, options.apiKey, true);
-            setIsSpeaking(false);
-          }
 
           if (gen !== generationRef.current) return;
           if (result.action.action_type === 'clarify') {
@@ -205,6 +209,7 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
             setMicState('Idle');
           }
         } catch (error) {
+          if (requestController.signal.aborted) return;
           console.error('Voice pipeline error:', error);
           if (!transcript.trim()) {
             setMicState('Idle');
@@ -221,12 +226,10 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
               currentParams: latest.current.currentParams,
               pendingClarification: latest.current.pendingClarification,
               activeQuestion: latest.current.activeQuestion,
+              currentConcept: latest.current.currentConcept,
             });
             latest.current.onAction(action);
-            latest.current.onCaption(action.spoken_reply);
-            latest.current.onDrawingFrames([
-              { actions: [{ type: 'clear' }], spokenPart: '', delayMs: 0 },
-            ]);
+            await playbackRef.current?.play({ drawingFrames: generateFallbackDrawingFrames(action, latest.current.language), spokenReply: action.spoken_reply, language: latest.current.language, apiKey: options.apiKey });
             setMicState('Idle');
           } catch {
             setMicState('Idle');
@@ -274,6 +277,9 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
       latest.current.onTranscript(cleaned);
 
       try {
+        const requestController = new AbortController();
+        requestRef.current?.abort();
+        requestRef.current = requestController;
         const result = await getAITutorResponse(
           {
             transcript: cleaned,
@@ -283,32 +289,21 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
             pendingClarification: latest.current.pendingClarification,
             activeQuestion: latest.current.activeQuestion,
             currentConcept: latest.current.currentConcept,
+            boardObjectIds: latest.current.boardObjectIds,
+            signal: requestController.signal,
+            onSegment: (frame) => {
+              if (!requestController.signal.aborted) latest.current.onDrawingFrames([frame]);
+            },
           },
           options.apiKey
         );
 
         latest.current.onAction(result.action);
-        latest.current.onCaption(result.spokenReply);
-        latest.current.onDrawingFrames(result.drawingFrames);
-        latest.current.onSpokenReply(result.spokenReply);
-
-        if (result.audioBase64) {
-          setIsSpeaking(true);
-          try {
-            await playBase64Audio(result.audioBase64, result.audioMime ?? 'audio/wav');
-          } catch {
-            await speak(result.spokenReply, latest.current.language, options.apiKey, true);
-          } finally {
-            setIsSpeaking(false);
-          }
-        } else if (result.spokenReply.trim()) {
-          setIsSpeaking(true);
-          await speak(result.spokenReply, latest.current.language, options.apiKey, true);
-          setIsSpeaking(false);
-        }
+        await playbackRef.current?.play({ ...result, language: latest.current.language, apiKey: options.apiKey });
 
         setMicState('Idle');
-      } catch {
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
         setMicState('Idle');
         latest.current.onError?.('Text command failed.');
       }
@@ -319,6 +314,8 @@ export function useVoicePipeline(options: UseVoicePipelineOptions) {
   useEffect(() => {
     return () => {
       generationRef.current += 1;
+      requestRef.current?.abort();
+      requestRef.current = null;
       stopCapture();
       stopNarration();
     };

@@ -1,0 +1,5 @@
+# Animation engine
+
+`ChalkScriptPlayer` executes ordered actions, nested sequence/parallel actions, bounded waits and cancellation through a generation token. Drawing actions use an injected editor abstraction, making the runtime testable without a browser. The tldraw adapter supports bounded progressive path tracing and object-follow-path motion, matching the active SVG adapter's core motion semantics.
+
+The active lesson overlay is the SceneGraph-backed `ChalkScriptSvgLayer`; the legacy `DrawingLayer` remains available through the adapter for compatibility. Appending streamed lesson segments resumes at the current segment/action cursor, so earlier board work and waits are not replayed; replacing the segment list starts a fresh scene. `LessonPlaybackController` owns captions, sequential bounded frame dispatch, audio playback and interruption-safe narration. Both visual waits and frame pacing honor `prefers-reduced-motion`. Timeline seeking, keyframes, camera playback and provider word-level timestamps are future work.

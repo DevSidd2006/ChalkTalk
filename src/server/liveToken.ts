@@ -1,4 +1,6 @@
-export const LIVE_MODEL = 'gemini-live-2.5-flash-native-audio';
+import { PROVIDER_MODELS } from '../config/providers.ts';
+
+export const LIVE_MODEL = PROVIDER_MODELS.gemini.live;
 
 export type LiveTokenResult =
   | { ok: true; token: string; model: string }
