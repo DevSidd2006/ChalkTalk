@@ -7,3 +7,6 @@ dist/
 .vercel/
 .npm-cache/
 *.log
+
+.vscode/
+Recording (19).m4a

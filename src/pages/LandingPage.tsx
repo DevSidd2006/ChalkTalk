@@ -1,9 +1,21 @@
+import { navigate } from '../App';
+
 export default function LandingPage({ onStart }: { onStart: () => void }) {
   return (
     <div className="landing">
       <header className="landing-header">
         <div className="landing-brand"><span className="landing-logo" aria-hidden="true">CT</span><span>ChalkTalk</span></div>
-        <button type="button" className="button button-primary" onClick={onStart}>Start lesson</button>
+        <div style={{ display: 'flex', gap: '0.75rem' }}>
+          <button
+            type="button"
+            className="button"
+            style={{ backgroundColor: '#0284c7', color: '#fff', border: 'none', fontWeight: 600 }}
+            onClick={() => navigate('/video')}
+          >
+            🎬 Watch Video Demo
+          </button>
+          <button type="button" className="button button-primary" onClick={onStart}>Start lesson</button>
+        </div>
       </header>
 
       <main className="landing-main">
