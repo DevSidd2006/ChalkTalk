@@ -13,7 +13,12 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { ChalkboardCanvas } from '../canvas/ChalkboardCanvas';
 import { ChalkScriptSvgLayer } from '../canvas/ChalkScriptSvgLayer';
+import { AppHeader } from '../components/AppHeader';
 import { ChatView } from '../components/chat/ChatView';
+import { BlackboardEmptyState } from '../components/classroom/BlackboardEmptyState';
+import { BlackboardToolbar } from '../components/classroom/BlackboardToolbar';
+import { SimulationMetrics } from '../components/classroom/SimulationMetrics';
+import { SocraticQuestionCard } from '../components/classroom/SocraticQuestionCard';
 import { VoiceOrb } from '../components/VoiceOrb';
 import {
   INITIAL_SIMULATION_STATE,
@@ -22,7 +27,7 @@ import {
 import { useVoicePipeline } from '../voice/useVoicePipeline';
 import { registerDefaultConcepts } from '../simulations';
 import type { ChatMessage } from '../components/chat/types';
-import type { SimulationState, StructuredAction } from '../contracts/chalktalk';
+import type { LanguagePreference, LearningLevel, SimulationState, StructuredAction } from '../contracts/chalktalk';
 import type { LessonVisualSegment } from '../canvas/DrawingTypes';
 import type { ChalkScriptSegment } from '../contracts/chalkScript';
 import { normalizeDrawingPayload } from '../services/chalkScriptAdapter';
@@ -173,15 +178,32 @@ function actionToChatMessage(
   };
 }
 
-export default function LessonPage() {
-  const [state, dispatch] = useReducer(simulationReducer, INITIAL_SIMULATION_STATE);
+interface LessonPageProps {
+  onHome?: () => void;
+  initialPrompt?: string;
+  initialLanguage?: LanguagePreference;
+}
+
+export default function LessonPage({
+  onHome,
+  initialPrompt,
+  initialLanguage,
+}: LessonPageProps) {
+  const [state, dispatch] = useReducer(simulationReducer, {
+    ...INITIAL_SIMULATION_STATE,
+    ...(initialLanguage ? { language: initialLanguage } : {}),
+  });
   const stateRef = useRef(state);
   stateRef.current = state;
   const [animateTrigger, setAnimateTrigger] = useState(0);
   const [boardMode, setBoardMode] = useState<'projectile' | 'diagram'>('projectile');
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [chalkScriptSegments, setChalkScriptSegments] = useState<ChalkScriptSegment[]>([]);
+  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const boardWorkspaceRef = useRef<HTMLElement>(null);
   const commandRef = useRef<HTMLInputElement>(null);
+  const initialPromptSentRef = useRef(false);
   const [currentConcept, setCurrentConcept] = useState<string | null>(null);
   const [quadraticA, setQuadraticA] = useState(1);
   const [opticsAngle, setOpticsAngle] = useState(30);
@@ -415,6 +437,31 @@ export default function LessonPage() {
     setAnimateTrigger((v) => v + 1);
   }, []);
 
+  const handleToggleFullscreen = useCallback(() => {
+    const target = boardWorkspaceRef.current;
+    if (!target) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else if (typeof target.requestFullscreen === 'function') {
+      void target.requestFullscreen();
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  useEffect(() => {
+    if (initialPrompt && !initialPromptSentRef.current) {
+      initialPromptSentRef.current = true;
+      void voice.submitTextCommand(initialPrompt);
+    }
+  }, [initialPrompt, voice]);
+
   // Focus typed input when mic is denied or an error is present
   useEffect(() => {
     if (
@@ -427,11 +474,78 @@ export default function LessonPage() {
     }
   }, [voice.micPermission, state.errorNotice]);
 
+  const activeTopicLabel = currentConcept
+    ? currentConcept.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+    : state.baselineRun
+      ? 'Projectile Motion'
+      : 'Interactive Blackboard';
+
+  const hasBoardContent = Boolean(
+    (boardMode !== 'diagram' && (state.baselineRun || state.comparisonRun)) ||
+      state.conceptBaselineRun ||
+      chalkScriptSegments.length > 0
+  );
+
   return (
-    <div className="app-shell lesson-shell">
-      <div className="workspace workspace-clean">
-        {/* ---------- Left: Chat (explanation transcript) ---------- */}
-        <aside className="voice-panel chat-sidebar" aria-label="Voice tutor">
+    <div className="classroom-shell">
+      <AppHeader
+        onHome={onHome}
+        rightSlot={
+          <div className="classroom-header-controls">
+            <span className="topic-pill">{activeTopicLabel}</span>
+
+            <div className="segmented-control" role="group" aria-label="Learning level">
+              <button
+                type="button"
+                aria-pressed={level === '4_7'}
+                onClick={() => dispatch({ type: 'SET_LEARNING_LEVEL', payload: '4_7' as LearningLevel })}
+              >
+                Classes 4–7
+              </button>
+              <button
+                type="button"
+                aria-pressed={level === '8_12'}
+                onClick={() => dispatch({ type: 'SET_LEARNING_LEVEL', payload: '8_12' as LearningLevel })}
+              >
+                Classes 8–12
+              </button>
+            </div>
+
+            <label htmlFor="classroom-language" className="sr-only">
+              Language
+            </label>
+            <select
+              id="classroom-language"
+              className="select-control"
+              value={language}
+              onChange={(e) => dispatch({ type: 'SET_LANGUAGE', payload: e.target.value as LanguagePreference })}
+            >
+              <option value="hinglish">Hinglish</option>
+              <option value="hi">Hindi (हिन्दी)</option>
+              <option value="en">English</option>
+            </select>
+
+            <button type="button" className="btn btn-sm" onClick={handleClearSession}>
+              Reset
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={handleToggleFullscreen}
+              aria-pressed={isFullscreen}
+            >
+              {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+            </button>
+          </div>
+        }
+      />
+
+      <div className="classroom-workspace">
+        {/* ---------- Left: AI Teacher Panel (~30%) ---------- */}
+        <aside
+          className={`teacher-panel${drawerCollapsed ? ' drawer-collapsed' : ''}`}
+          aria-label="AI Teacher Panel"
+        >
           <VoiceOrb
             voice={{
               micState: voice.micState,
@@ -444,33 +558,60 @@ export default function LessonPage() {
               cancelPending: voice.cancelPending,
               submitTextCommand: voice.submitTextCommand,
             }}
+            errorNotice={state.errorNotice}
           />
+
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost mobile-drawer-toggle"
+            onClick={() => setDrawerCollapsed((prev) => !prev)}
+            aria-expanded={!drawerCollapsed}
+          >
+            {drawerCollapsed ? 'Show conversation' : 'Hide conversation'}
+          </button>
+
           <ChatView
+            ref={commandRef}
             messages={chatHistory}
             level={level}
             language={language}
+            voice={{
+              micState: voice.micState,
+              micPermission: voice.micPermission,
+              isSpeaking: voice.isSpeaking,
+              startListening: voice.startListening,
+              stopListening: voice.stopListening,
+              retrySpeech: voice.retrySpeech,
+              stopNarration: voice.stopNarration,
+              cancelPending: voice.cancelPending,
+              submitTextCommand: voice.submitTextCommand,
+            }}
             onCommand={handleCommand}
             onSocraticAnswer={handleSocraticAnswer}
             onReplaySimulation={handleReplay}
           />
-          <button className="button clear-session-button" type="button" onClick={handleClearSession}>
-            Clear session
-          </button>
         </aside>
 
-        {/* ---------- Right: deterministic simulation + generative ChalkScript board ---------- */}
-        <main className="stage stage-clean" aria-label="Lesson board">
-          <div
-            className="canvas-container"
-            style={{
-              position: 'relative',
-              width: '100%',
-              height: '100%',
-              display: 'flex',
-              justifyContent: 'center',
-              alignItems: 'center',
-            }}
-          >
+        {/* ---------- Right: Interactive Learning Board (~70%) ---------- */}
+        <main
+          ref={boardWorkspaceRef}
+          className="board-workspace"
+          aria-label="Interactive learning board"
+        >
+          <BlackboardToolbar
+            topicLabel={activeTopicLabel}
+            hasSimulation={Boolean(state.baselineRun || state.conceptBaselineRun)}
+            isFullscreen={isFullscreen}
+            onReplay={handleReplay}
+            onReset={handleClearSession}
+            onToggleFullscreen={handleToggleFullscreen}
+          />
+
+          <div className="board-stage">
+            {!hasBoardContent && (
+              <BlackboardEmptyState onSelectPrompt={(prompt) => void handleCommand(prompt)} />
+            )}
+
             <ChalkboardCanvas
               baselineRun={boardMode === 'diagram' ? null : state.baselineRun}
               comparisonRun={boardMode === 'diagram' ? null : state.comparisonRun}
@@ -482,6 +623,7 @@ export default function LessonPage() {
               segments={chalkScriptSegments}
               active={chalkScriptSegments.length > 0}
             />
+
             {currentConcept === 'quadratic_function' && (
               <label className="quadratic-control" htmlFor="quadratic-a">
                 <span>Adjust a in y = ax²</span>
@@ -516,6 +658,22 @@ export default function LessonPage() {
               </label>
             )}
           </div>
+
+          {(state.baselineRun || state.activeQuestion || state.pendingClarification) && (
+            <div className="board-footer-panels">
+              <SimulationMetrics
+                baselineRun={boardMode === 'diagram' ? null : state.baselineRun}
+                comparisonRun={boardMode === 'diagram' ? null : state.comparisonRun}
+                deltas={boardMode === 'diagram' ? null : state.deltas}
+                learningLevel={level}
+              />
+              <SocraticQuestionCard
+                question={state.activeQuestion}
+                stage={state.socraticStage}
+                clarification={state.pendingClarification?.prompt ?? null}
+              />
+            </div>
+          )}
         </main>
       </div>
     </div>

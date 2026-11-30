@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import type { LanguagePreference } from './contracts/chalktalk';
 import LandingPage from './pages/LandingPage';
 import LessonPage from './pages/LessonPage';
 
@@ -9,6 +10,10 @@ export function navigate(to: string) {
 
 export default function App() {
   const [path, setPath] = useState(() => window.location.pathname);
+  const [launchConfig, setLaunchConfig] = useState<{
+    prompt?: string;
+    language?: LanguagePreference;
+  }>({});
 
   useEffect(() => {
     const onPopState = () => setPath(window.location.pathname);
@@ -16,6 +21,18 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Landing page at "/", lesson platform everywhere else (e.g. "/app").
-  return path === '/' ? <LandingPage onStart={() => navigate('/app')} /> : <LessonPage />;
+  const handleStart = (prompt?: string, language?: LanguagePreference) => {
+    setLaunchConfig({ prompt, language });
+    navigate('/app');
+  };
+
+  return path === '/' ? (
+    <LandingPage onStart={handleStart} />
+  ) : (
+    <LessonPage
+      onHome={() => navigate('/')}
+      initialPrompt={launchConfig.prompt}
+      initialLanguage={launchConfig.language}
+    />
+  );
 }
