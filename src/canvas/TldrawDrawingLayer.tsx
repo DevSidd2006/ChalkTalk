@@ -1,5 +1,9 @@
 /**
- * ChalkTalk — TldrawDrawingLayer
+ * ChalkTalk — Legacy tldraw rendering adapter
+ *
+ * The active lesson path uses the renderer-independent scene graph with the SVG
+ * adapter. This adapter remains available for future tldraw integration and is
+ * intentionally not mounted by the current lesson page.
  *
  * FeynmanAI-inspired: tldraw canvas overlay that the LLM drives programmatically.
  * The tutor draws arrows, labels, circles, and highlights in real time while
@@ -9,7 +13,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { Tldraw, createShapeId, type Editor, type TLShapeId } from 'tldraw';
 import 'tldraw/tldraw.css';
-import type { DrawingFrame } from './DrawingTypes';
+import type { DrawingAction, DrawingFrame } from './DrawingTypes';
 
 const VALID_TL_COLORS = new Set([
   'black',
@@ -44,6 +48,10 @@ function tlColor(color: string | undefined): string {
   if (normalized === 'white' || normalized === '#ffffff') return 'black';
   if (VALID_TL_COLORS.has(normalized)) return normalized;
   return TL_COLOR_MAP[normalized] ?? 'black';
+}
+
+function finite(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
 interface TldrawDrawingLayerProps {
@@ -86,14 +94,15 @@ export function TldrawDrawingLayer({
   }, []);
 
   const createShapeFromAction = useCallback(
-    (action: any): TLShapeId | null => {
+    (action: DrawingAction): TLShapeId | null => {
       const editor = editorRef.current;
       if (!editor) return null;
+      const createShape = (record: Record<string, unknown>) => editor.createShape(record as never);
 
       const type = action.type;
       const color = tlColor(action.color);
-      const x = Number.isFinite(action.x) ? Number(action.x) : 0;
-      const y = Number.isFinite(action.y) ? Number(action.y) : 0;
+      const x = finite(action.x, 0);
+      const y = finite(action.y, 0);
 
       try {
         switch (type) {
@@ -103,11 +112,11 @@ export function TldrawDrawingLayer({
           case 'drawArrow':
           case 'drawLine': {
             const id = createShapeId();
-            const x2 = Number.isFinite(action.x2) ? Number(action.x2) : x + 100;
-            const y2 = Number.isFinite(action.y2) ? Number(action.y2) : y + 100;
+            const x2 = finite(action.x2, x + 100);
+            const y2 = finite(action.y2, y + 100);
             const minX = Math.min(x, x2);
             const minY = Math.min(y, y2);
-            (editor as any).createShape({
+            createShape({
               id,
               type: 'arrow',
               x: minX,
@@ -122,8 +131,8 @@ export function TldrawDrawingLayer({
           }
           case 'drawCircle': {
             const id = createShapeId();
-            const r = (Number.isFinite(action.radius) ? Number(action.radius) : 20) / 2;
-            (editor as any).createShape({
+            const r = finite(action.radius, 20) / 2;
+            createShape({
               id,
               type: 'geo',
               x: x - r,
@@ -142,9 +151,9 @@ export function TldrawDrawingLayer({
             const id = createShapeId();
             // LLM drawing coordinates are normalized-ish. Keep annotations compact so
             // one malformed frame cannot cover the whole wide board.
-            const w = Math.min(520, Number.isFinite(action.width) ? Math.max(1, Number(action.width)) : 100);
-            const h = Math.min(260, Number.isFinite(action.height) ? Math.max(1, Number(action.height)) : 100);
-            (editor as any).createShape({
+            const w = Math.min(520, Math.max(1, finite(action.width, 100)));
+            const h = Math.min(260, Math.max(1, finite(action.height, 100)));
+            createShape({
               id,
               type: 'geo',
               x,
@@ -161,9 +170,9 @@ export function TldrawDrawingLayer({
           }
           case 'highlight': {
             const id = createShapeId();
-            const w = Math.min(520, Number.isFinite(action.width) ? Math.max(1, Number(action.width)) : 200);
-            const h = Math.min(260, Number.isFinite(action.height) ? Math.max(1, Number(action.height)) : 80);
-            (editor as any).createShape({
+            const w = Math.min(520, Math.max(1, finite(action.width, 200)));
+            const h = Math.min(260, Math.max(1, finite(action.height, 80)));
+            createShape({
               id,
               type: 'geo',
               x,

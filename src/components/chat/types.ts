@@ -1,3 +1,5 @@
+import type { ConceptSimulationRun, SimulationDelta, SimulationRun } from '../../contracts/chalktalk';
+
 export type ChatRole = 'user' | 'assistant' | 'system';
 
 export type ChatMessageType =
@@ -9,9 +11,16 @@ export type ChatMessageType =
   | 'error';
 
 export interface ChatSimPayload {
-  baseline: any | null;
-  comparison: any | null;
-  deltas: { [key: string]: number } | null;
+  baseline: SimulationRun | null;
+  comparison: SimulationRun | null;
+  deltas: SimulationDelta | null;
+}
+
+export interface ChatConceptSimPayload {
+  concept: string;
+  baseline: ConceptSimulationRun | null;
+  comparison: ConceptSimulationRun | null;
+  deltas: Record<string, number> | null;
 }
 
 export interface ChatSocraticPayload {
@@ -26,6 +35,7 @@ export interface ChatMessage {
   type: ChatMessageType;
   content: string;
   simulation?: ChatSimPayload;
+  conceptSimulation?: ChatConceptSimPayload;
   socratic?: ChatSocraticPayload;
   createdAt: number;
 }

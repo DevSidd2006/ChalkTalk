@@ -11,8 +11,7 @@ import {
   generateTutorResponse,
   synthesizeSpeechWithFish,
   synthesizeSpeechWithGemini,
-  transcribeAudioWithGemini,
-  transcribeAudioWithNvidia,
+  transcribeAudioWithFallback,
 } from './src/server/geminiVoice';
 import { mintLiveToken } from './src/server/liveToken';
 
@@ -82,7 +81,7 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
 /**
  * Serves /api/stt, /api/respond, /api/tts, and /api/live-token during `vite dev`.
  */
-function apiDevPlugin(apiKey: string | undefined, nvidiaApiKey: string | undefined, fishApiKey: string | undefined): Plugin {
+function apiDevPlugin(apiKey: string | undefined, nvidiaApiKey: string | undefined, fishApiKey: string | undefined, sarvamApiKey: string | undefined): Plugin {
   return {
     name: 'chalktalk-api-dev',
     configureServer(server) {
@@ -123,7 +122,22 @@ function apiDevPlugin(apiKey: string | undefined, nvidiaApiKey: string | undefin
               let mimeType = 'audio/webm';
               let language: LanguagePreference = 'hinglish';
 
-              if (contentType.startsWith('multipart/form-data')) {
+              if (raw.length > 12 * 1024 * 1024) {
+                sendJson(res, 413, { error: 'AUDIO_TOO_LARGE' });
+                return;
+              }
+
+              if (contentType.startsWith('application/octet-stream') || contentType.startsWith('audio/')) {
+                if (raw.length > 8 * 1024 * 1024) {
+                  sendJson(res, 413, { error: 'AUDIO_TOO_LARGE' });
+                  return;
+                }
+                const query = new URL(req.url ?? '', 'http://localhost').searchParams;
+                audioBase64 = raw.toString('base64');
+                mimeType = query.get('mimeType') ?? (contentType.startsWith('audio/') ? contentType.split(';')[0] : 'audio/webm');
+                const lang = query.get('language');
+                language = lang === 'hi' ? 'hi' : lang === 'en' ? 'en' : 'hinglish';
+              } else if (contentType.startsWith('multipart/form-data')) {
                 const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
                 const boundary = boundaryMatch?.[1] ?? boundaryMatch?.[2];
                 if (boundary) {
@@ -140,11 +154,10 @@ function apiDevPlugin(apiKey: string | undefined, nvidiaApiKey: string | undefin
                 sendJson(res, 400, { error: 'MISSING_AUDIO_PART' });
                 return;
               }
-              let result = await transcribeAudioWithGemini({ audioBase64, mimeType, language }, apiKey);
-              if (!result.ok && nvidiaApiKey) {
-                console.warn(`[chalktalk] Gemini STT failed: ${result.error}${result.detail ? ` — ${result.detail.slice(0, 160)}` : ''}`);
-                result = await transcribeAudioWithNvidia({ audioBase64, mimeType, language }, nvidiaApiKey);
-              }
+              const result = await transcribeAudioWithFallback(
+                { audioBase64, mimeType, language },
+                { sarvam: sarvamApiKey, gemini: apiKey, nvidia: nvidiaApiKey }
+              );
               if (!result.ok) {
                 // Keep diagnostics server-side; never include keys or audio content.
                 console.warn(`[chalktalk] STT failed: ${result.error}${result.detail ? ` — ${result.detail}` : ''}`);
@@ -221,7 +234,8 @@ export default defineConfig(({ mode }) => {
       apiDevPlugin(
         env.GEMINI_API_KEY ?? process.env.GEMINI_API_KEY,
         env.NVIDIA_NIM_API_KEY ?? process.env.NVIDIA_NIM_API_KEY,
-        env.FISH_AUDIO_API_KEY ?? process.env.FISH_AUDIO_API_KEY
+        env.FISH_AUDIO_API_KEY ?? process.env.FISH_AUDIO_API_KEY,
+        env.SARVAM_API_KEY ?? process.env.SARVAM_API_KEY
       ),
     ],
     server: {

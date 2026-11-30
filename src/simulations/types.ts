@@ -33,6 +33,7 @@ export interface SimDelta {
 
 export interface ConceptEngine<P extends SimParams = SimParams> {
   concept: string;
+  defaultParams?: P;
   validate(p: Partial<P>): { valid: boolean; errors: string[] };
   compute(p: P): SimResult;
   diff(baseline: SimResult, comparison: SimResult): SimDelta;

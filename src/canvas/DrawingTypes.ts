@@ -6,6 +6,8 @@
  * replicating a teacher drawing on a chalkboard while explaining.
  */
 
+import type { ChalkScriptSegment } from '../contracts/chalkScript';
+
 export type DrawingActionType =
   | 'drawArrow'
   | 'drawLine'
@@ -41,6 +43,9 @@ export interface DrawingFrame {
   spokenPart: string; // chunk of speech to say while these actions draw
   delayMs?: number;   // pause after this frame before next
 }
+
+/** A visual unit accepted by the lesson pipeline during the legacy migration. */
+export type LessonVisualSegment = DrawingFrame | ChalkScriptSegment;
 
 export interface DrawingSession {
   id: string;

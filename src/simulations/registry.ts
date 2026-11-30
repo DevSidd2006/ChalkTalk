@@ -22,6 +22,11 @@ export function registerConcept(
   RENDERER_REGISTRY.set(concept, renderer);
 }
 
+/** Registers a deterministic model before a renderer is available. */
+export function registerEngine(concept: string, engine: ConceptEngine): void {
+  ENGINE_REGISTRY.set(concept, engine);
+}
+
 export function getEngine(concept: string): ConceptEngine | undefined {
   return ENGINE_REGISTRY.get(concept);
 }

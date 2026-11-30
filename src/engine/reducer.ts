@@ -4,7 +4,10 @@ import {
   LearningLevel,
   LanguagePreference,
   ProjectileParams,
+  ConceptSimulationRun,
 } from '../contracts/chalktalk';
+import { getEngine } from '../simulations/registry';
+import type { SimResult } from '../simulations/types';
 import {
   calculateTrajectory,
   calculateDeltas,
@@ -25,7 +28,50 @@ export const INITIAL_SIMULATION_STATE: SimulationState = {
   transcript: '',
   caption: '',
   errorNotice: null,
+  conceptBaselineRun: null,
+  conceptComparisonRun: null,
+  conceptDeltas: null,
 };
+
+function toConceptRun(result: SimResult): ConceptSimulationRun {
+  const params: Record<string, number> = {};
+  for (const [key, value] of Object.entries(result.params)) {
+    if (typeof value === 'number' && Number.isFinite(value)) params[key] = value;
+  }
+  const points = (result.points ?? []).map((point) => {
+    const numeric: Record<string, number> = {};
+    for (const [key, value] of Object.entries(point)) {
+      if (typeof value === 'number' && Number.isFinite(value)) numeric[key] = value;
+    }
+    return numeric;
+  });
+  return {
+    id: result.id,
+    concept: result.concept,
+    params,
+    metrics: result.metrics,
+    durationSeconds: result.durationSeconds,
+    points,
+    timestamp: result.timestamp,
+  };
+}
+
+function computeConceptRun(
+  concept: string,
+  overrides: Record<string, number> = {}
+): { run: ConceptSimulationRun | null; result: SimResult | null; error: string | null } {
+  const engine = getEngine(concept);
+  if (!engine) return { run: null, result: null, error: `No deterministic model is registered for ${concept}.` };
+  const params = { ...(engine.defaultParams ?? {}), ...overrides };
+  const validation = engine.validate(params);
+  if (!validation.valid) return { run: null, result: null, error: validation.errors.join('; ') };
+  try {
+    const result = engine.compute(params);
+    return { run: toConceptRun(result), result, error: null };
+  } catch (error) {
+    return { run: null, result: null, error: error instanceof Error ? error.message : 'Deterministic model failed.' };
+  }
+}
 
 export type SimulationAction =
   | { type: 'APPLY_STRUCTURED_ACTION'; payload: StructuredAction }
@@ -274,6 +320,9 @@ export function simulationReducer(
             activeQuestion: null,
             errorNotice: null,
             caption: struct.spoken_reply,
+            conceptBaselineRun: null,
+            conceptComparisonRun: null,
+            conceptDeltas: null,
           };
         }
 
@@ -334,6 +383,65 @@ export function simulationReducer(
             activeQuestion,
             errorNotice: null,
             caption: struct.spoken_reply,
+            conceptBaselineRun: null,
+            conceptComparisonRun: null,
+            conceptDeltas: null,
+          };
+        }
+
+        case 'create_concept_simulation': {
+          const computed = computeConceptRun(struct.concept, struct.conceptParameters ?? {});
+          if (!computed.run) {
+            return { ...state, errorNotice: computed.error, caption: computed.error ?? struct.spoken_reply };
+          }
+          const engine = getEngine(struct.concept);
+          return {
+            ...state,
+            conceptBaselineRun: computed.run,
+            conceptComparisonRun: null,
+            conceptDeltas: null,
+            pendingClarification: null,
+            socraticStage: 'none',
+            activeQuestion: null,
+            errorNotice: null,
+            caption: engine?.summaryText(computed.result!, state.learningLevel, state.language) ?? struct.spoken_reply,
+          };
+        }
+
+        case 'modify_concept_parameter': {
+          if (!state.conceptBaselineRun) {
+            return { ...state, errorNotice: 'No concept simulation exists to modify.', caption: struct.spoken_reply };
+          }
+          const baseParams = state.conceptComparisonRun?.params ?? state.conceptBaselineRun.params;
+          const delta = struct.conceptDelta;
+          if (!delta) return { ...state, caption: struct.spoken_reply };
+          const nextParams = { ...baseParams };
+          const current = nextParams[delta.param] ?? 0;
+          nextParams[delta.param] = delta.operation === 'set'
+            ? delta.value
+            : delta.operation === 'multiply'
+              ? current * delta.value
+              : current + delta.value;
+          const computed = computeConceptRun(struct.concept, nextParams);
+          if (!computed.run || !computed.result) {
+            return { ...state, errorNotice: computed.error, caption: computed.error ?? struct.spoken_reply };
+          }
+          const engine = getEngine(struct.concept);
+          const baselineResult = {
+            ...state.conceptBaselineRun,
+            params: state.conceptBaselineRun.params,
+            metrics: state.conceptBaselineRun.metrics,
+            points: state.conceptBaselineRun.points,
+          } as SimResult;
+          const deltas = engine?.diff(baselineResult, computed.result) ?? null;
+          return {
+            ...state,
+            conceptComparisonRun: computed.run,
+            conceptDeltas: deltas,
+            socraticStage: 'awaiting_answer',
+            activeQuestion: struct.socratic?.next_question ?? engine?.socraticPrompt(state.learningLevel, delta.param) ?? null,
+            errorNotice: null,
+            caption: engine?.summaryText(computed.result, state.learningLevel, state.language) ?? struct.spoken_reply,
           };
         }
 

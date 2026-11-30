@@ -3,11 +3,12 @@
  * with a Replay button that re-triggers the canvas animation.
  */
 import { useCallback } from 'react';
+import type { SimulationDelta, SimulationRun } from '../../contracts/chalktalk';
 
 interface SimulationCardProps {
-  baseline: any | null;
-  comparison: any | null;
-  deltas: { [key: string]: number } | null;
+  baseline: SimulationRun | null;
+  comparison: SimulationRun | null;
+  deltas: SimulationDelta | null;
   onReplay: () => void;
 }
 
@@ -34,8 +35,7 @@ export function SimulationCard({
     return `${n >= 0 ? '+' : ''}${n.toFixed(1)}`;
   };
 
-  const getMetric = (run: any, key: 'range_m' | 'max_height_m' | 'flight_time_s') =>
-    run?.metrics?.[key] ?? run?.[key];
+  const getMetric = (run: SimulationRun, key: 'range_m' | 'max_height_m' | 'flight_time_s') => run[key];
 
   return (
     <section className="chat-simulation-card">

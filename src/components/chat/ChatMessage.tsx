@@ -5,6 +5,7 @@
 import type { ChatMessage } from './types';
 import { StreamingText } from './StreamingText';
 import { SimulationCard } from './SimulationCard';
+import { ConceptSimulationCard } from './ConceptSimulationCard';
 import { SocraticBubble } from './SocraticBubble';
 
 interface ChatMessageProps {
@@ -44,6 +45,19 @@ export function ChatMessage({
         </>
       )}
 
+      {message.type === 'simulation' && message.conceptSimulation && (
+        <>
+          {message.content && <StreamingText text={message.content} />}
+          <ConceptSimulationCard
+            concept={message.conceptSimulation.concept}
+            baseline={message.conceptSimulation.baseline}
+            comparison={message.conceptSimulation.comparison}
+            deltas={message.conceptSimulation.deltas}
+            onReplay={onReplaySimulation}
+          />
+        </>
+      )}
+
       {message.type === 'socratic' && message.socratic && (
         <>
           {message.content && message.content !== message.socratic.question && (
@@ -52,7 +66,7 @@ export function ChatMessage({
           <SocraticBubble
             question={message.socratic.question}
             stage={message.socratic.stage}
-            onAnswer={onSocraticAnswer}
+            onAnswer={message.socratic.onAnswer ?? onSocraticAnswer}
             language={language}
           />
         </>

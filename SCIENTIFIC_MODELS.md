@@ -1,0 +1,3 @@
+# Scientific models
+
+The projectile model is deterministic and tested. Its assumptions are ideal two-dimensional motion with constant gravity and no air resistance. Uniform motion, ideal free fall, a small-angle pendulum, a sinusoidal wave, ideal reflection, and Snell-law refraction are registered as deterministic engines with bounded inputs. Free fall and uniform motion are used by offline visual fallback lessons. Chemical formula atom counting and equation conservation checks live in `src/chemistry/equation.ts`; they verify conservation but do not automatically balance arbitrary reactions. Other Science concepts currently use explanation/drawing paths only.

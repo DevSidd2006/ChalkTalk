@@ -6,7 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "lint": "node scripts/lint-source.mjs",
+    "typecheck": "tsc --noEmit",
+    "security:check": "node scripts/verify-env-example.mjs",
     "test": "vitest run",
+    "test:ci": "vitest run --passWithNoTests",
     "test:watch": "vitest"
   },
   "dependencies": {

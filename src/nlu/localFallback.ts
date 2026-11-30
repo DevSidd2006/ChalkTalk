@@ -14,9 +14,10 @@ export interface LocalNluInput {
   currentParams: ProjectileParams | null;
   pendingClarification: PendingClarification | null;
   activeQuestion: string | null;
+  currentConcept?: string | null;
 }
 
-const UNSUPPORTED_RE = /\b(plate|tectonic|himalaya|optics|lens|mirror|circuit|chemistry|molecule|biology|cell|triangle|geometry)\b/i;
+const UNSUPPORTED_RE = /\b(plate|tectonic|himalaya|optics|lens|mirror|circuit|chemistry|molecule|biology|cell|triangle|geometry|pythagoras|quadratic|photosynthesis|atomic|reflection|refraction|wave|integration|fraction)\b/i;
 const LAUNCH_RE = /\b(throw|fek|fekna|phek|phekna|launch|maro|dikhao|chalao|projectile)\b/i;
 const GRAVITY_RE = /\b(gravity|gurutvakarshan|g)\b/i;
 const SPEED_RE = /\b(speed|velocity|raftar|tez|tezi)\b/i;
@@ -25,6 +26,90 @@ const HALF_RE = /\b(aadhi|aadha|half|1\/2)\b/i;
 const DOUBLE_RE = /\b(double|doguni|dugni|twice)\b/i;
 const INCREASE_RE = /\b(badhao|badha|increase|zyada|jyada|up|plus|more)\b/i;
 const DECREASE_RE = /\b(kam|ghatao|ghata|decrease|reduce|less|minus|slow)\b/i;
+const DETERMINISTIC_CONCEPTS = new Set([
+  'uniform_motion',
+  'free_fall',
+  'simple_pendulum',
+  'sinusoidal_wave',
+  'reflection',
+  'refraction',
+]);
+
+function detectConcept(text: string): string | null {
+  const lower = text.toLowerCase();
+  if (/\b(gravitation|gravity|gravitational force)\b|गुरुत्वाकर्षण/u.test(lower) && /\b(what is|define|explain|meaning of|tell me about|how does .{0,30} work)\b|गुरुत्वाकर्षण क्या है/u.test(lower)) return 'gravitation';
+  if (/pythagor|right triangle|hypotenuse/.test(lower)) return 'pythagorean_theorem';
+  if (/quadratic|parabola|y\s*=\s*a/.test(lower)) return 'quadratic_function';
+  if (/photosynthesis/.test(lower)) return 'photosynthesis';
+  if (/plant cell|animal cell|cell structure|cell membrane/.test(lower)) return 'cell_structure';
+  if (/atomic structure|atom|electron|proton|neutron/.test(lower)) return 'atomic_structure';
+  if (/refraction|snell/.test(lower)) return 'refraction';
+  if (/reflection|lens|mirror|ray diagram/.test(lower)) return 'reflection';
+  if (/electric circuit|circuit|voltage|current|resistor/.test(lower)) return 'electric_circuit';
+  if (/free fall|falling object|apple fall/.test(lower)) return 'free_fall';
+  if (/uniform motion|constant velocity/.test(lower)) return 'uniform_motion';
+  if (/pendulum/.test(lower)) return 'simple_pendulum';
+  if (/wave|oscillation/.test(lower)) return 'sinusoidal_wave';
+  if (/integration|integral|area under/.test(lower)) return 'integration';
+  if (/fraction|equivalent fraction/.test(lower)) return 'fractions';
+  if (/chemical equation|balance.*equation|atom conservation|h2o|co2/.test(lower)) return 'chemical_equations';
+  if (/(?:plot|graph|function|curve|draw).*(?:y\s*=|sin\s*\(|cos\s*\(|x\s*\^|1\s*\/\s*x)/.test(lower) || /(?:y\s*=|sin\s*\(|cos\s*\(|x\s*\^|1\s*\/\s*x)/.test(lower)) return 'function_graph';
+  return null;
+}
+
+function extractGraphExpression(text: string): string {
+  const normalized = text.toLowerCase().replace(/[“”]/g, '"').trim();
+  const withoutInstruction = normalized.replace(/\s+(?:and|show|plot|graph|for|over|where)\b.*$/i, '');
+  const match = withoutInstruction.match(/y\s*=\s*([0-9a-z_+*/^().\s-]+)/i);
+  if (match?.[1]) return match[1].replace(/\s+/g, '').replace(/[^0-9a-z_+*/^().-]/gi, '').slice(0, 100) || 'x^2';
+  const direct = normalized.match(/((?:sin|cos|tan|sqrt|abs|exp|log)\s*\([^)]*\)|1\s*\/\s*x|x\s*\^\s*-?\d+(?:\.\d+)?|x)/i);
+  return direct?.[1]?.replace(/\s+/g, '') ?? 'x^2';
+}
+
+function conceptReply(concept: string, language: LanguagePreference): string {
+  if (language === 'en') {
+    const replies: Record<string, string> = {
+      gravitation: 'Gravitation is the attractive force between any two objects with mass. Earth’s gravity is the pull that draws nearby objects toward Earth.',
+      pythagorean_theorem: 'Let us draw a right triangle and compare squares.',
+      quadratic_function: 'Let us plot the parabola and change its coefficient.',
+      photosynthesis: 'Let us trace light, water, and carbon dioxide through a plant.',
+      cell_structure: 'Let us draw a cell and label its main parts.',
+      atomic_structure: 'Let us draw a simple atom and label its particles.',
+      reflection: 'Let us draw the ray, normal, and reflected ray.',
+      refraction: 'Let us compare the incident and refracted rays at a boundary.',
+      electric_circuit: 'Let us trace current around a complete circuit.',
+      free_fall: 'Let us show how height and speed change during free fall.',
+      uniform_motion: 'Let us plot position while velocity stays constant.',
+      waves: 'Let us draw a wave and track its motion.',
+      simple_pendulum: 'Let us show how length affects a pendulum period.',
+      sinusoidal_wave: 'Let us plot a wave and connect frequency, wavelength, and speed.',
+      integration: 'Let us build area under a curve with rectangles.',
+      fractions: 'Let us compare equal fractions with matching areas.',
+      chemical_equations: 'Let us count atoms on both sides of the equation.',
+    };
+    return replies[concept] ?? 'Let us build a simple visual explanation.';
+  }
+  const replies: Record<string, string> = {
+    gravitation: 'Gravitation do mass wali cheezon ke beech aakarshan hai. Earth ki gravity paas ki cheezon ko apni taraf kheenchti hai.',
+    pythagorean_theorem: 'Right triangle banaakar squares compare karte hain.',
+    quadratic_function: 'Parabola plot karke coefficient ka effect dekhte hain.',
+    photosynthesis: 'Plant mein light, water aur carbon dioxide trace karte hain.',
+    cell_structure: 'Cell banaakar uske main parts label karte hain.',
+    atomic_structure: 'Simple atom banaakar particles label karte hain.',
+    reflection: 'Ray, normal aur reflected ray draw karte hain.',
+    refraction: 'Boundary par incident aur refracted rays compare karte hain.',
+    electric_circuit: 'Complete circuit mein current ka path dekhte hain.',
+    free_fall: 'Free fall mein height aur speed ka change dekhte hain.',
+    uniform_motion: 'Constant velocity mein position plot karte hain.',
+    waves: 'Wave draw karke uski motion samajhte hain.',
+    simple_pendulum: 'Pendulum ki length aur period ka relation dekhte hain.',
+    sinusoidal_wave: 'Wave plot karke frequency, wavelength aur speed dekhte hain.',
+    integration: 'Rectangles se curve ke neeche area banate hain.',
+    fractions: 'Equal fractions ko matching areas se compare karte hain.',
+    chemical_equations: 'Equation ke dono sides atoms count karte hain.',
+  };
+  return replies[concept] ?? 'Simple visual explanation banate hain.';
+}
 
 function socraticQuestionFor(level: LearningLevel, language: LanguagePreference): string {
   if (language === 'en') {
@@ -66,6 +151,26 @@ function extractNumberAfterKeyword(text: string, keywordRe: RegExp): number | nu
   if (match) return Number(match[1]);
   const before = text.match(new RegExp(`(-?\\d+(?:\\.\\d+)?)\\s*(?:deg|degree|degrees|m\\/s|meter per second|metres per second)?\\s*${keywordRe.source}`, 'i'));
   if (before) return Number(before[1]);
+  return null;
+}
+
+function conceptParameterRequest(text: string, concept: string): { param: string; value: number } | null {
+  const rules: Array<[RegExp, string]> = concept === 'sinusoidal_wave'
+    ? [[/frequency|freq/i, 'frequency_hz'], [/wavelength/i, 'wavelength_m'], [/amplitude/i, 'amplitude_m']]
+    : concept === 'simple_pendulum'
+      ? [[/length/i, 'length_m'], [/gravity|g\b/i, 'gravity_mps2']]
+      : concept === 'reflection' || concept === 'refraction'
+        ? [[/angle|incident/i, 'incident_angle_deg'], ...(concept === 'refraction' ? [[/n\s*2|second medium|index/i, 'n2'] as [RegExp, string]] : [])]
+        : concept === 'free_fall'
+          ? [[/height/i, 'height_m'], [/gravity|g\b/i, 'gravity_mps2']]
+          : concept === 'uniform_motion'
+            ? [[/velocity|speed/i, 'velocity_mps']]
+            : [];
+  for (const [keyword, param] of rules) {
+    if (!keyword.test(text)) continue;
+    const match = text.match(/-?\d+(?:\.\d+)?/);
+    if (match) return { param, value: Number(match[0]) };
+  }
   return null;
 }
 
@@ -216,6 +321,59 @@ export function runLocalFallback(input: LocalNluInput): StructuredAction {
 
   if (!text) {
     return makeClarify(learningLevel, 'unclear_speech', 'Awaaz nahi aayi, phir se boliye.');
+  }
+
+  const explicitConcept = detectConcept(text);
+  const followUpConcept = input.currentConcept && input.currentConcept !== 'projectile_motion' && /^(how|why|what|explain|samjha|kaise|kyun|kyon)\b/i.test(text)
+    ? input.currentConcept
+    : null;
+  const conceptualTopic = explicitConcept ?? followUpConcept;
+  const isProjectileCommand = !conceptualTopic && (LAUNCH_RE.test(text) || Boolean(currentParams && (GRAVITY_RE.test(text) || SPEED_RE.test(text) || ANGLE_RE.test(text))));
+  const activeConcept = input.currentConcept && DETERMINISTIC_CONCEPTS.has(input.currentConcept) ? input.currentConcept : null;
+  if (activeConcept && !explicitConcept && !isProjectileCommand) {
+    const request = conceptParameterRequest(text, activeConcept);
+    if (request && request.value > 0) {
+      return {
+        action_type: 'modify_concept_parameter',
+        concept: activeConcept,
+        learning_level: learningLevel,
+        parameters: null,
+        conceptParameters: {},
+        conceptDelta: { param: request.param, operation: 'set', value: request.value },
+        delta: null,
+        ambiguity: { is_ambiguous: false, field: null, candidates: [], question: null },
+        socratic: null,
+        spoken_reply: enforceShortReply('Deterministic model update kar raha hoon.'),
+      };
+    }
+  }
+  if (conceptualTopic && !isProjectileCommand) {
+    if (DETERMINISTIC_CONCEPTS.has(conceptualTopic)) {
+      return {
+        action_type: 'create_concept_simulation',
+        concept: conceptualTopic,
+        learning_level: learningLevel,
+        parameters: null,
+        conceptParameters: {},
+        delta: null,
+        ambiguity: { is_ambiguous: false, field: null, candidates: [], question: null },
+        socratic: null,
+        spoken_reply: enforceShortReply(conceptReply(conceptualTopic, language)),
+      };
+    }
+    return {
+      action_type: 'unsupported',
+      concept: conceptualTopic,
+      learning_level: learningLevel,
+      parameters: null,
+      delta: null,
+      ambiguity: { is_ambiguous: false, field: null, candidates: [], question: null },
+      socratic: null,
+      spoken_reply: enforceShortReply(conceptReply(conceptualTopic, language)),
+      ...(conceptualTopic === 'function_graph'
+        ? { visual: { kind: 'function_graph' as const, expression: extractGraphExpression(text), minX: -6, maxX: 6 } }
+        : {}),
+    };
   }
 
   // 1. Unsupported subject guard

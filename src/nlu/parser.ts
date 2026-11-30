@@ -8,10 +8,13 @@ import type {
   SocraticResult,
   StructuredAction,
 } from '../contracts/chalktalk.ts';
+import { validateChalkScriptAction, type ChalkScriptAction } from '../contracts/chalkScript.ts';
 
 const VALID_ACTIONS: ReadonlySet<ActionType> = new Set([
   'create_simulation',
   'modify_parameter',
+  'create_concept_simulation',
+  'modify_concept_parameter',
   'clarify',
   'answer_socratic',
   'unsupported',
@@ -203,6 +206,46 @@ function parseSocratic(raw: unknown): SocraticResult | null {
   };
 }
 
+function parseConceptParameters(raw: unknown): Record<string, number> | undefined {
+  if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const result: Record<string, number> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>).slice(0, 20)) {
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(key)) continue;
+    if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > 1_000_000) continue;
+    result[key] = value;
+  }
+  return Object.keys(result).length ? result : undefined;
+}
+
+function parseConceptDelta(raw: unknown): StructuredAction['conceptDelta'] {
+  if (raw == null || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(String(obj.param ?? ''))) return null;
+  if (obj.operation !== 'set' && obj.operation !== 'multiply' && obj.operation !== 'add') return null;
+  if (typeof obj.value !== 'number' || !Number.isFinite(obj.value) || Math.abs(obj.value) > 1_000_000) return null;
+  return { param: String(obj.param), operation: obj.operation, value: obj.value };
+}
+
+function parseBoardActions(raw: unknown): ChalkScriptAction[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const actions = raw.slice(0, 20).flatMap((candidate): ChalkScriptAction[] => {
+    const validation = validateChalkScriptAction(candidate);
+    return validation.valid ? [candidate as ChalkScriptAction] : [];
+  });
+  return actions.length ? actions : undefined;
+}
+
+function parseVisual(raw: unknown): StructuredAction['visual'] | undefined {
+  if (raw == null || typeof raw !== 'object') return undefined;
+  const obj = raw as Record<string, unknown>;
+  if (obj.kind !== 'function_graph' || typeof obj.expression !== 'string') return undefined;
+  const expression = obj.expression.trim().slice(0, 120);
+  const minX = typeof obj.minX === 'number' && Number.isFinite(obj.minX) ? obj.minX : -6;
+  const maxX = typeof obj.maxX === 'number' && Number.isFinite(obj.maxX) ? obj.maxX : 6;
+  if (!expression || maxX <= minX || maxX - minX > 40) return undefined;
+  return { kind: 'function_graph', expression, minX, maxX };
+}
+
 /**
  * Validates and normalizes raw LLM output (JSON string or object) into a safe StructuredAction.
  */
@@ -235,25 +278,19 @@ export function parseStructuredAction(
       : learningLevel;
 
   const ambiguity = parseAmbiguity(obj.ambiguity);
-  if (actionType === 'unsupported') {
-    const rawReply = typeof obj.spoken_reply === 'string' ? obj.spoken_reply : '';
-    return {
-      action_type: 'unsupported',
-      concept: 'projectile_motion',
-      learning_level: resolvedLevel,
-      parameters: null,
-      delta: null,
-      ambiguity: { is_ambiguous: false, field: null, candidates: [], question: null },
-      socratic: null,
-      spoken_reply: enforceShortReply(rawReply, 'Chaliye isse samajhte hain.'),
-    };
+  const isProjectileAction = actionType === 'create_simulation' || actionType === 'modify_parameter';
+
+  let params: Partial<ProjectileParams> | null = null;
+  let delta: ParameterDelta | null = null;
+  if (isProjectileAction) {
+    const paramResult = validateParameters(obj.parameters, resolvedLevel);
+    if (paramResult.errorAction) return paramResult.errorAction;
+    params = paramResult.params;
+
+    const deltaResult = validateDelta(obj.delta, resolvedLevel);
+    if (deltaResult.errorAction) return deltaResult.errorAction;
+    delta = deltaResult.delta;
   }
-
-  const { params, errorAction: paramErr } = validateParameters(obj.parameters, resolvedLevel);
-  if (paramErr) return paramErr;
-
-  const { delta, errorAction: deltaErr } = validateDelta(obj.delta, resolvedLevel);
-  if (deltaErr) return deltaErr;
 
   const socratic = parseSocratic(obj.socratic);
   const rawReply = typeof obj.spoken_reply === 'string' ? obj.spoken_reply : '';
@@ -269,6 +306,10 @@ export function parseStructuredAction(
     typeof obj.concept === 'string' && obj.concept.trim()
       ? obj.concept.trim().slice(0, 80)
       : 'general';
+  const visual = parseVisual(obj.visual);
+  const conceptParameters = parseConceptParameters(obj.concept_parameters);
+  const conceptDelta = parseConceptDelta(obj.concept_delta);
+  const boardActions = parseBoardActions(obj.board_actions);
 
   return {
     action_type: safeActionType,
@@ -279,5 +320,9 @@ export function parseStructuredAction(
     ambiguity,
     socratic,
     spoken_reply: spokenReply,
+    ...(visual ? { visual } : {}),
+    ...(conceptParameters ? { conceptParameters } : {}),
+    ...(conceptDelta ? { conceptDelta } : {}),
+    ...(boardActions ? { boardActions } : {}),
   };
 }

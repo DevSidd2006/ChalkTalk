@@ -37,17 +37,6 @@ function pickSupportedMimeType(): string {
   return candidates.find((mime) => MediaRecorder.isTypeSupported(mime)) ?? '';
 }
 
-async function blobToBase64(blob: Blob): Promise<string> {
-  const buffer = await blob.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary);
-}
-
 function base64ToBlob(base64: string, mime: string): Blob {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -57,6 +46,10 @@ function base64ToBlob(base64: string, mime: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
+/**
+ * Experimental live transport. The production path remains useVoicePipeline
+ * until this controller has a verified end-to-end provider/browser test.
+ */
 export function useGeminiLiveController(options: UseVoiceControllerOptions): VoiceController {
   const [micState, setMicState] = useState<MicState>('Idle');
   const [micPermission, setMicPermission] = useState<VoiceController['micPermission']>('unknown');
@@ -251,24 +244,20 @@ export function useGeminiLiveController(options: UseVoiceControllerOptions): Voi
       setMicState('Processing');
 
       try {
-        const audioBase64 = await blobToBase64(blob);
         if (requestId !== requestIdRef.current) return;
 
-        const res = await fetch('/api/stt', {
+        const query = new URLSearchParams({ language: ctx.language, mimeType });
+        const res = await fetch(`/api/stt?${query.toString()}`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            audioBase64,
-            mimeType,
-            language: ctx.language,
-          }),
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: blob,
         });
         if (requestId !== requestIdRef.current) return;
 
         if (!res.ok) {
           const errBody = (await res.json().catch(() => ({}))) as { error?: string };
           ctx.onError?.(
-            errBody.error === 'GEMINI_NOT_CONFIGURED'
+            errBody.error === 'STT_NOT_CONFIGURED' || errBody.error === 'GEMINI_NOT_CONFIGURED'
               ? 'Server API key not configured. Type your command below.'
               : 'Could not transcribe speech. Please try again or type below.'
           );

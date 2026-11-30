@@ -8,15 +8,26 @@ import type {
 import { runLocalFallback } from '../nlu/localFallback.ts';
 import { parseStructuredAction, stripCodeFences } from '../nlu/parser.ts';
 import type { DrawingFrame, DrawingAction } from '../canvas/DrawingTypes.ts';
-import { sanitizeSvgMarkup } from '../canvas/svgSanitizer.ts';
+import { sanitizeDrawingFrames } from '../canvas/drawingValidation.ts';
+import { curriculumContext } from '../teacher/curriculum.ts';
+import { buildLessonPlan, detectExplicitTopic, hasDeterministicModel } from '../teacher/orchestrator.ts';
+import { PROVIDER_MODELS } from '../config/providers.ts';
+import { shouldRetryProviderError } from './providerErrors.ts';
+import { generateFallbackDrawingFrames } from '../services/aiTutorService.ts';
+import { normalizeDrawingPayload } from '../services/chalkScriptAdapter.ts';
+import type { ChalkScriptSegment } from '../contracts/chalkScript.ts';
+import { canApplySegment } from '../scene/segmentValidation.ts';
+import { SceneGraph } from '../scene/sceneGraph.ts';
 
-export const GEMINI_LLM_MODEL = 'gemini-3.5-flash-lite';
-export const GEMINI_LLM_FALLBACK_MODEL = 'gemini-2.5-flash-lite';
-export const GEMINI_STT_MODEL = 'gemini-2.5-flash';
-export const GEMINI_TTS_MODEL = 'gemini-3.8-flash-tts';
-export const GEMINI_TTS_FALLBACK_MODEL = 'gemini-2.5-flash-preview-tts';
-export const NVIDIA_LLM_MODEL = 'nvidia/nemotron-3.5-lightning-30b-a3b';
+export const GEMINI_LLM_MODEL = PROVIDER_MODELS.gemini.llmPrimary;
+export const GEMINI_LLM_FALLBACK_MODEL = PROVIDER_MODELS.gemini.llmFallback;
+export const GEMINI_STT_MODEL = PROVIDER_MODELS.gemini.stt;
+export const GEMINI_TTS_MODEL = PROVIDER_MODELS.gemini.ttsPrimary;
+export const GEMINI_TTS_FALLBACK_MODEL = PROVIDER_MODELS.gemini.ttsFallback;
+export const NVIDIA_LLM_MODEL = PROVIDER_MODELS.nvidia.llm;
+export const SARVAM_STT_MODEL = PROVIDER_MODELS.sarvam.stt;
 const NVIDIA_CHAT_URL = 'https://integrate.api.nvidia.com/v1/chat/completions';
+const SARVAM_STT_URL = 'https://api.sarvam.ai/speech-to-text';
 
 const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const geminiRateLimitUntil = new Map<string, number>();
@@ -48,6 +59,7 @@ export interface RespondRequestInput {
   pendingClarification: PendingClarification | null;
   activeQuestion: string | null;
   currentConcept?: string | null;
+  boardObjectIds?: string[];
 }
 
 export interface RespondResult {
@@ -58,149 +70,29 @@ export interface RespondResult {
   source: 'nvidia' | 'gemini' | 'local_fallback';
   model: string;
   drawingFrames: DrawingFrame[];
+  chalkScriptSegments: ChalkScriptSegment[];
 }
 
-function buildTopicTemplateSvg(topicText: string): string | null {
-  const lower = topicText.toLowerCase();
-
-  if (/\b(orbit|revolve|sun|earth|planet|planetary|solar|centrifugal|centripetal|kepler)\b/.test(lower)) {
-    return `<svg viewBox="0 0 900 540" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <radialGradient id="sunGrad" cx="40%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#fef08a"/>
-      <stop offset="55%" stop-color="#f59e0b"/>
-      <stop offset="100%" stop-color="#d97706"/>
-    </radialGradient>
-    <radialGradient id="earthGrad" cx="35%" cy="35%" r="65%">
-      <stop offset="0%" stop-color="#60a5fa"/>
-      <stop offset="65%" stop-color="#2563eb"/>
-      <stop offset="100%" stop-color="#1e3a8a"/>
-    </radialGradient>
-    <marker id="arrRed" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-      <path d="M0,1 L9,5 L0,9 Z" fill="#dc2626"/>
-    </marker>
-    <marker id="arrGreen" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-      <path d="M0,1 L9,5 L0,9 Z" fill="#16a34a"/>
-    </marker>
-  </defs>
-  <rect width="900" height="540" fill="#0b1220" rx="12"/>
-  <circle cx="95" cy="95" r="1.5" fill="#e2e8f0" opacity="0.7"/>
-  <circle cx="810" cy="110" r="1.8" fill="#e2e8f0" opacity="0.6"/>
-  <circle cx="760" cy="460" r="1.5" fill="#e2e8f0" opacity="0.6"/>
-  <circle cx="140" cy="430" r="1.5" fill="#e2e8f0" opacity="0.5"/>
-  <text x="450" y="42" text-anchor="middle" font-family="system-ui,sans-serif" font-size="22" font-weight="800" fill="#f8fafc">Planetary Motion: Gravity &amp; Elliptical Orbits</text>
-  <ellipse cx="450" cy="290" rx="95" ry="62" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="4 4"/>
-  <ellipse cx="450" cy="290" rx="165" ry="105" fill="none" stroke="#475569" stroke-width="1.5" stroke-dasharray="5 5"/>
-  <ellipse cx="450" cy="290" rx="245" ry="152" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="9 6"/>
-  <ellipse cx="450" cy="290" rx="330" ry="200" fill="none" stroke="#64748b" stroke-width="1.5" stroke-dasharray="6 6"/>
-  <circle cx="450" cy="290" r="46" fill="url(#sunGrad)" stroke="#fbbf24" stroke-width="3"/>
-  <text x="450" y="297" text-anchor="middle" font-family="system-ui,sans-serif" font-size="18" font-weight="800" fill="#78350f">SUN</text>
-  <g>
-    <animateTransform attributeName="transform" type="rotate" from="0 450 290" to="360 450 290" dur="8s" repeatCount="indefinite"/>
-    <circle cx="545" cy="290" r="8" fill="#cbd5e1"/>
-    <text x="545" y="314" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#cbd5e1">Mercury</text>
-  </g>
-  <g>
-    <animateTransform attributeName="transform" type="rotate" from="120 450 290" to="480 450 290" dur="12s" repeatCount="indefinite"/>
-    <circle cx="615" cy="290" r="12" fill="#fdba74"/>
-    <text x="615" y="318" text-anchor="middle" font-family="system-ui,sans-serif" font-size="11" font-weight="700" fill="#fed7aa">Venus</text>
-  </g>
-  <g>
-    <animateTransform attributeName="transform" type="rotate" from="0 450 290" to="360 450 290" dur="16s" repeatCount="indefinite"/>
-    <line x1="205" y1="290" x2="395" y2="290" stroke="#ef4444" stroke-width="3.5" marker-end="url(#arrRed)"/>
-    <line x1="205" y1="290" x2="205" y2="185" stroke="#22c55e" stroke-width="3.5" marker-end="url(#arrGreen)"/>
-    <circle cx="205" cy="290" r="20" fill="url(#earthGrad)" stroke="#93c5fd" stroke-width="2"/>
-    <path d="M196,283 Q205,277 214,285 Q210,296 200,295 Z" fill="#4ade80" opacity="0.9"/>
-    <rect x="242" y="256" width="128" height="24" rx="6" fill="#1e293b" stroke="#ef4444"/>
-    <text x="306" y="272" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#fca5a5">Gravity (Inward)</text>
-    <rect x="128" y="150" width="154" height="24" rx="6" fill="#1e293b" stroke="#22c55e"/>
-    <text x="205" y="166" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#86efac">Forward Velocity</text>
-    <text x="205" y="328" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="800" fill="#93c5fd">Earth</text>
-  </g>
-  <g>
-    <animateTransform attributeName="transform" type="rotate" from="210 450 290" to="570 450 290" dur="22s" repeatCount="indefinite"/>
-    <circle cx="780" cy="290" r="14" fill="#f87171" stroke="#fca5a5" stroke-width="1.5"/>
-    <text x="780" y="320" text-anchor="middle" font-family="system-ui,sans-serif" font-size="12" font-weight="700" fill="#fecaca">Mars</text>
-  </g>
-</svg>`;
+function lessonSegments(raw: unknown, fallbackFrames: DrawingFrame[]): ChalkScriptSegment[] {
+  let parsed: Record<string, unknown> | null = null;
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(stripCodeFences(raw)) : raw;
+    if (value && typeof value === 'object' && !Array.isArray(value)) parsed = value as Record<string, unknown>;
+  } catch { /* malformed provider data falls back to validated legacy frames */ }
+  if (Array.isArray(parsed?.chalkScriptSegments)) {
+    const normalized = normalizeDrawingPayload(parsed.chalkScriptSegments);
+    if (normalized.length === parsed.chalkScriptSegments.length && normalized.length > 0) return normalized;
   }
-
-  if (/\b(apple|tree|fall|falling|free fall)\b/.test(lower)) {
-    return `<svg viewBox="0 0 900 540" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <marker id="arrRedFall" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
-      <path d="M0,1 L9,5 L0,9 Z" fill="#dc2626"/>
-    </marker>
-    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="#eff6ff"/>
-      <stop offset="100%" stop-color="#f8fafc"/>
-    </linearGradient>
-  </defs>
-  <rect width="900" height="540" fill="url(#skyGrad)" rx="12"/>
-  <rect x="0" y="455" width="900" height="85" fill="#bbf7d0"/>
-  <line x1="0" y1="455" x2="900" y2="455" stroke="#16a34a" stroke-width="3"/>
-  <text x="450" y="40" text-anchor="middle" font-family="system-ui,sans-serif" font-size="22" font-weight="800" fill="#0f172a">Free Fall Under Gravity (g = 9.8 m/s²)</text>
-  <rect x="210" y="210" width="52" height="245" rx="8" fill="#92400e"/>
-  <circle cx="236" cy="175" r="88" fill="#22c55e" stroke="#15803d" stroke-width="2.5"/>
-  <circle cx="178" cy="205" r="56" fill="#16a34a"/>
-  <circle cx="298" cy="200" r="60" fill="#16a34a"/>
-  <path d="M260,210 Q340,195 390,215" fill="none" stroke="#78350f" stroke-width="10" stroke-linecap="round"/>
-  <line x1="370" y1="230" x2="370" y2="435" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 6"/>
-  <g>
-    <animateTransform attributeName="transform" type="translate" values="0,0; 0,195; 0,195" keyTimes="0;0.75;1" dur="2.6s" repeatCount="indefinite"/>
-    <circle cx="370" cy="242" r="18" fill="#dc2626" stroke="#991b1b" stroke-width="2"/>
-    <path d="M370,224 Q375,214 382,216" fill="none" stroke="#15803d" stroke-width="3" stroke-linecap="round"/>
-    <line x1="370" y1="264" x2="370" y2="322" stroke="#dc2626" stroke-width="3.5" marker-end="url(#arrRedFall)"/>
-    <rect x="396" y="274" width="136" height="26" rx="6" fill="#ffffff" stroke="#fca5a5"/>
-    <text x="464" y="292" text-anchor="middle" font-family="system-ui,sans-serif" font-size="13" font-weight="700" fill="#dc2626">Gravity Pull (mg)</text>
-  </g>
-  <rect x="570" y="160" width="260" height="145" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
-  <text x="700" y="192" text-anchor="middle" font-family="system-ui,sans-serif" font-size="15" font-weight="800" fill="#0f172a">Key Physics</text>
-  <text x="590" y="222" font-family="system-ui,sans-serif" font-size="13" fill="#334155">• Earth pulls apple downward</text>
-  <text x="590" y="248" font-family="system-ui,sans-serif" font-size="13" fill="#334155">• Acceleration g = 9.8 m/s²</text>
-  <text x="590" y="274" font-family="system-ui,sans-serif" font-size="13" fill="#334155">• Speed increases every second</text>
-</svg>`;
-  }
-
-  return null;
+  // Keep legacy frames for the offline path only. A model's missing scene must
+  // not become an unrelated legacy sketch.
+  return parsed ? [] : normalizeDrawingPayload(fallbackFrames);
 }
 
-function lessonFrames(raw: unknown, reply: string, topicHint = ''): DrawingFrame[] {
+function lessonFrames(raw: unknown): DrawingFrame[] {
   const obj = typeof raw === 'string' ? JSON.parse(stripCodeFences(raw)) as Record<string, unknown> : raw as Record<string, unknown>;
-
-  const templateSvg = buildTopicTemplateSvg(topicHint);
-  if (templateSvg) {
-    return [{ actions: [], svgMarkup: templateSvg, spokenPart: reply, delayMs: 2400 }];
-  }
-
-  const svgMarkup = sanitizeSvgMarkup(obj?.svgDiagram ?? obj?.svgMarkup);
-  if (svgMarkup && svgMarkup.length >= 900) {
-    const estimatedMs = Math.max(2000, Math.min(8000, reply.split(/\s+/).filter(Boolean).length * 380));
-    return [{ actions: [], svgMarkup, spokenPart: reply, delayMs: estimatedMs }];
-  }
-
-  const fallbackTemplate = buildTopicTemplateSvg(`${topicHint} ${reply}`);
-  if (fallbackTemplate) {
-    return [{ actions: [], svgMarkup: fallbackTemplate, spokenPart: reply, delayMs: 2400 }];
-  }
-  if (svgMarkup) {
-    const estimatedMs = Math.max(2000, Math.min(8000, reply.split(/\s+/).filter(Boolean).length * 380));
-    return [{ actions: [], svgMarkup, spokenPart: reply, delayMs: estimatedMs }];
-  }
-
   const supplied = Array.isArray(obj?.drawingFrames) ? obj.drawingFrames : [];
-  const allowed = new Set(['clear', 'drawArrow', 'drawLine', 'drawCircle', 'drawRect', 'drawText', 'highlight']);
-  const normalizeColor = (c: unknown): string => {
-    if (typeof c !== 'string' || !c.trim()) return '#0f172a';
-    const trimmed = c.trim();
-    const lower = trimmed.toLowerCase();
-    if (lower === 'white' || lower === '#fff' || lower === '#ffffff') return '#0f172a';
-    return trimmed;
-  };
-  const frames = supplied.slice(0, 8).map((frame: unknown) => {
-    const f = frame as Record<string, unknown>;
-    const frameSvg = sanitizeSvgMarkup(f.svgMarkup);
-    const actions = (Array.isArray(f.actions) ? f.actions : []).slice(0, 14).filter((a: unknown) => !!a && typeof a === 'object' && allowed.has((a as DrawingAction).type)).map((a: unknown) => {
+  const frames = sanitizeDrawingFrames(supplied).map((frame) => {
+    const actions = frame.actions.map((a: DrawingAction) => {
       const item = a as DrawingAction;
       const n = (value: unknown, fallback: number) => typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(1000, value)) : fallback;
       return {
@@ -214,17 +106,15 @@ function lessonFrames(raw: unknown, reply: string, topicHint = ''): DrawingFrame
         width: n(item.width, 200),
         height: n(item.height, 100),
         fontSize: typeof item.fontSize === 'number' && Number.isFinite(item.fontSize) ? Math.max(16, Math.min(44, item.fontSize)) : 24,
-        color: normalizeColor(item.color),
+        color: item.color ?? '#0f172a',
       } as DrawingAction;
     });
-    const spokenPart = typeof f.spokenPart === 'string' ? f.spokenPart.slice(0, 250) : '';
+    const spokenPart = frame.spokenPart.slice(0, 250);
     const estimatedSpeechMs = spokenPart.trim().split(/\s+/).filter(Boolean).length * 420;
-    return { actions, ...(frameSvg ? { svgMarkup: frameSvg } : {}), spokenPart, delayMs: Math.max(1200, Math.min(8000, estimatedSpeechMs || Number(f.delayMs) || 1800)) };
-  }).filter((f) => f.actions.length || f.svgMarkup);
+    return { actions, spokenPart, delayMs: Math.max(1200, Math.min(8000, estimatedSpeechMs || frame.delayMs || 1800)) };
+  }).filter((f) => f.actions.length);
   if (frames.length) return frames;
-  const words = reply.split(/\s+/).filter(Boolean);
-  const chunks = [words.slice(0, 10).join(' '), words.slice(10, 20).join(' '), words.slice(20, 30).join(' ')].filter(Boolean);
-  return chunks.map((part, index) => ({ actions: [{ type: index === 0 ? 'drawCircle' : 'drawArrow', x: 200 + index * 140, y: 350, x2: 370 + index * 140, y2: 350, radius: 55, color: '#0f172a' } as DrawingAction], spokenPart: part, delayMs: Math.max(1400, part.split(' ').length * 420) }));
+  return [];
 }
 
 function cleanAudioMime(mimeType: string): string {
@@ -234,6 +124,7 @@ function cleanAudioMime(mimeType: string): string {
 }
 
 function buildLlmSystemPrompt(input: RespondRequestInput): string {
+  const lessonPlan = buildLessonPlan(input.transcript, input.currentConcept);
   const gradeRule =
     input.learningLevel === '4_7'
       ? 'Student is in Classes 4-7: use simple intuitive words (Higher, Lower, Farther, Downward pull). Avoid formulas or m/s^2 jargon.'
@@ -241,9 +132,14 @@ function buildLlmSystemPrompt(input: RespondRequestInput): string {
 
   const langRule = 'Detect the language of the latest student message and answer in that language. Use the selected language only if the message has no clear language.';
 
-  return `You are ChalkTalk, a concise, friendly Socratic tutor for Indian K-12 students.
+  return `You are ChalkTalk, a friendly, concept-agnostic Science and Mathematics teacher for Indian students in Classes 4-12.
 Understand everyday Hindi (Devanagari or Roman), Indian English, and code-switched Hinglish.
-Current lesson topic: ${input.currentConcept ?? 'none'}. A short follow-up such as "how?" or "yes" refers to the current topic and previous question. Continue that lesson.
+Current lesson topic: ${lessonPlan.concept || input.currentConcept || 'none'}.
+The latest student message explicitly names: ${detectExplicitTopic(input.transcript) ?? 'no new known topic'}.
+An explicitly named topic ALWAYS replaces the prior topic. For example, after photosynthesis, "And what is gravitation?" asks about gravitation; never repeat the photosynthesis explanation. If the topic changes, clear the old diagram first and draw only the new topic. Only interpret short referential follow-ups such as "why?", "how?", or "what does that arrow mean?" using the existing topic.
+Visible board object IDs: ${JSON.stringify((input.boardObjectIds ?? []).slice(0, 100))}. Reuse these IDs when highlighting or modifying an existing object; do not recreate an object merely to answer a follow-up.
+Curriculum context: ${curriculumContext(lessonPlan.concept)}
+Teaching plan: ${JSON.stringify(lessonPlan)}
 Synonyms: "fekna"/"phekna"/"throw"/"launch"/"maro" -> create_simulation; "aadhi"/"aadha"/"half" -> multiply 0.5; "doguni"/"dugni"/"double" -> multiply 2.
 
 CRITICAL RULES:
@@ -251,13 +147,14 @@ CRITICAL RULES:
 2. NEVER invent missing numbers for simulation commands. If the student says "Speed badhao" without an amount, set action_type="clarify", ambiguity.is_ambiguous=true, and ask "Speed kitni badhani hai?".
 3. If a number is ambiguous (e.g., "15 or 50", "15 ya 50"), set action_type="clarify", ambiguity.is_ambiguous=true, ambiguity.candidates=[15, 50], and ask for confirmation.
 4. Physics bounds: speed_mps > 0 (<= 1000), 0 < angle_deg <= 90, gravity_mps2 > 0 (<= 200). If violated (e.g., gravity 0), set action_type="clarify" and ask for a valid positive value.
-5. Keep "spoken_reply" STRICTLY UNDER 10 WORDS (max 9 words).
-6. For projectile motion simulation commands or Socratic answers about the simulation, set concept="projectile_motion" and use create_simulation, modify_parameter, clarify, or answer_socratic.
-7. Teach ANY school concept the student asks about, including follow-up questions. For a conceptual explanation use action_type="unsupported" as a non-simulation lesson, set concept to the topic, and give a helpful 2-4 sentence explanation. Never tell the student that you only teach projectile motion.
-8. For conceptual lessons (action_type="unsupported"), return "svgDiagram": a rich, colorful, textbook-quality <svg viewBox='0 0 900 540' xmlns='http://www.w3.org/2000/svg'> string (use single quotes ' for all SVG attributes so JSON stays valid) with a clear title, <defs> gradients & arrow <marker>s, crisp detailed vector illustrations (planets, cells, organs, trees, circuits, lenses, waves), white-pill backed labels (<rect rx='6' fill='#ffffff'/> behind <text>) so labels never overlap lines, and <animateTransform> where motion helps. Keep "drawingFrames": [] when svgDiagram is provided.
-9. Match the language and script of the student's latest utterance. English question -> English answer. Hindi question -> Hindi answer. Preserve other languages too. The language selector is only a fallback hint.
-10. ${gradeRule}
-11. ${langRule}
+5. Keep "spoken_reply" as a short action/segment cue (under 10 words). For a conceptual lesson, put the complete spoken teaching explanation in "explanation" (2-4 concise sentences); it may be longer than the cue.
+6. For projectile commands, use the deterministic projectile engine. For unsupported numerical models, use a qualitative explanation and clearly state assumptions.
+7. Teach any school-level Science or Mathematics concept, including follow-up questions. Use the student's current board context and prefer small progressive explanations over restarting the lesson.
+8. For a visual request, return 2-5 chalkScriptSegments with valid object.create actions. Compose the requested scene from generic primitives (point, line, polygon, circle, ellipse, arc, arrow, particle, text, equation, axes and graph). The first segment must clear the board for a new topic. Every visible object needs an id and geometry. An arc uses kind="arc", position={x,y} for its center, and geometry={radius,startAngle,endAngle} in degrees. A particle uses kind="particle", position={x,y}, and geometry={radius}. Label diagrams with text objects. Introduce an object before tracing or updating it. Keep coordinates in 0..1000, styles in safe colors, and batches small. Do not return generic placeholder shapes. Legacy drawingFrames are only for compatibility.
+9. For a follow-up about an existing board object, optionally return up to 20 validated board_actions such as object.highlight, object.unhighlight, or object.update, using only IDs from the visible board object list. Never invent an object ID.
+10. Match the language and script of the student's latest utterance. English question -> English answer. Hindi question -> Hindi answer. Preserve other languages too. The language selector is only a fallback hint.
+11. ${gradeRule}
+12. ${langRule}
 
 Socratic 4-Bucket Classification (when activeQuestion is present and student is answering it):
 - "causal_mechanism": identifies physical cause (e.g. downward pull / gravity acceleration kam hua) -> is_resolved=true, brief praise.
@@ -267,17 +164,19 @@ Socratic 4-Bucket Classification (when activeQuestion is present and student is 
 
 JSON Schema:
 {
-  "action_type": "create_simulation | modify_parameter | clarify | answer_socratic | unsupported",
+  "action_type": "create_simulation | modify_parameter | create_concept_simulation | modify_concept_parameter | clarify | answer_socratic | unsupported",
   "concept": "string (use projectile_motion for projectile simulations)",
   "learning_level": "${input.learningLevel}",
   "parameters": { "speed_mps": number, "angle_deg": number, "gravity_mps2": number } | null,
   "delta": { "param": "speed_mps | angle_deg | gravity_mps2", "operation": "set | multiply | add", "value": number } | null,
   "ambiguity": { "is_ambiguous": boolean, "field": "speed_mps | angle_deg | gravity_mps2 | unclear_speech | null", "candidates": number[], "question": string | null },
   "socratic": { "bucket": "causal_mechanism | circular_restatement | known_misconception | unclear_audio", "feedback": string, "next_question": string | null, "is_resolved": boolean } | null,
-  "spoken_reply": "string (strictly under 10 words)",
+  "spoken_reply": "string (short cue, strictly under 10 words)",
+  "concept_parameters": { "frequency_hz": number } | null,
+  "concept_delta": { "param": "string", "operation": "set | multiply | add", "value": number } | null,
   "explanation": "string | null (2-4 concise sentences for conceptual lessons)",
-  "svgDiagram": "string | null (complete <svg viewBox='0 0 900 540' xmlns='http://www.w3.org/2000/svg'>...</svg> for conceptual lessons)",
-  "drawingFrames": []
+  "chalkScriptSegments": [{ "id": "segment-1", "narration": { "text": "First, draw the triangle.", "language": "en" }, "actions": [ { "type": "object.create", "object": { "id": "triangle", "kind": "polygon", "geometry": { "points": [{ "x": 200, "y": 200 }, { "x": 200, "y": 600 }, { "x": 700, "y": 600 }] }, "style": { "stroke": "white", "strokeWidth": 4, "fill": "none" } } }, { "type": "object.trace", "target": "triangle", "durationMs": 1200 } ] }],
+  "drawingFrames": [{ "actions": [{ "type": "drawCircle", "x": 300, "y": 350, "radius": 60, "color": "white" }], "spokenPart": "matching spoken phrase", "delayMs": 1800 }]
 }`;
 }
 
@@ -296,10 +195,6 @@ async function callGenerateContent(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
-}
-
-function shouldRetryOrFallback(status: number): boolean {
-  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
 export async function transcribeAudioWithGemini(
@@ -374,6 +269,82 @@ export async function transcribeAudioWithGemini(
     error: lastStatus === 504 ? 'STT_TIMEOUT' : 'STT_PROVIDER_ERROR',
     detail: lastDetail.slice(0, 200),
   };
+}
+
+export async function transcribeAudioWithSarvam(
+  input: SttRequestInput,
+  apiKey: string | undefined,
+): Promise<SttResult | SttError> {
+  const key = apiKey?.trim();
+  if (!key) return { ok: false, status: 503, error: 'SARVAM_NOT_CONFIGURED' };
+  if (!input.audioBase64?.trim()) return { ok: false, status: 400, error: 'MISSING_AUDIO_DATA' };
+
+  try {
+    const mimeType = cleanAudioMime(input.mimeType);
+    const form = new FormData();
+    const bytes = Buffer.from(input.audioBase64, 'base64');
+    form.append('file', new Blob([bytes], { type: mimeType }), `speech.${mimeType.split('/')[1] ?? 'webm'}`);
+    form.append('model', SARVAM_STT_MODEL);
+    form.append('mode', input.language === 'hinglish' ? 'codemix' : 'transcribe');
+    if (input.language === 'hi') form.append('language_code', 'hi-IN');
+    if (input.language === 'en') form.append('language_code', 'en-IN');
+
+    const response = await fetch(SARVAM_STT_URL, {
+      method: 'POST',
+      headers: { 'api-subscription-key': key },
+      body: form,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({})) as { error?: { code?: unknown } | string; code?: unknown };
+      const code = typeof body.error === 'object' && body.error !== null && typeof body.error.code === 'string'
+        ? body.error.code
+        : typeof body.code === 'string' ? body.code : undefined;
+      return {
+        ok: false,
+        status: response.status === 429 ? 429 : response.status >= 500 ? 503 : 502,
+        error: 'SARVAM_STT_ERROR',
+        ...(code ? { detail: code.slice(0, 80) } : {}),
+      };
+    }
+    const data = await response.json() as { transcript?: unknown };
+    if (typeof data.transcript !== 'string') return { ok: false, status: 502, error: 'SARVAM_STT_INVALID_RESPONSE' };
+    return { ok: true, transcript: data.transcript.trim(), model: SARVAM_STT_MODEL };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 504,
+      error: 'SARVAM_STT_TIMEOUT',
+      detail: error instanceof Error ? error.name : 'unknown error',
+    };
+  }
+}
+
+/** Try configured Indian-language STT first, then the existing provider fallbacks. */
+export async function transcribeAudioWithFallback(
+  input: SttRequestInput,
+  keys: { sarvam?: string; gemini?: string; nvidia?: string },
+): Promise<SttResult | SttError> {
+  const attempts: Array<() => Promise<SttResult | SttError>> = [];
+  if (keys.sarvam?.trim()) attempts.push(() => transcribeAudioWithSarvam(input, keys.sarvam));
+  if (keys.gemini?.trim()) attempts.push(() => transcribeAudioWithGemini(input, keys.gemini));
+  if (keys.nvidia?.trim()) attempts.push(() => transcribeAudioWithNvidia(input, keys.nvidia));
+  if (!attempts.length) return { ok: false, status: 503, error: 'STT_NOT_CONFIGURED' };
+
+  let lastError: SttError = { ok: false, status: 503, error: 'STT_UNAVAILABLE' };
+  let emptyResult: SttResult | null = null;
+  for (const attempt of attempts) {
+    const result = await attempt();
+    if (!result.ok) {
+      lastError = result;
+      continue;
+    }
+    if (result.transcript.trim()) return result;
+    emptyResult = result;
+  }
+  // Empty audio is a valid recognition result; keep the application's existing
+  // friendly "could not hear" response instead of surfacing a provider error.
+  return emptyResult ?? lastError;
 }
 
 export async function transcribeAudioWithNvidia(
@@ -491,7 +462,19 @@ async function generateWithNvidia(input: RespondRequestInput, apiKey: string): P
   const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
   const raw = data.choices?.[0]?.message?.content?.trim();
   if (!raw) throw new Error('NVIDIA returned empty content');
-  return { action: parseStructuredAction(raw, input.learningLevel), model: NVIDIA_LLM_MODEL, raw };
+  return { action: normalizeSimulationAction(parseStructuredAction(raw, input.learningLevel)), model: NVIDIA_LLM_MODEL, raw };
+}
+
+/** Never present a conceptual illustration as a computed simulation. */
+function normalizeSimulationAction(action: StructuredAction): StructuredAction {
+  const requestsSimulation = action.action_type === 'create_concept_simulation' || action.action_type === 'modify_concept_parameter';
+  if (requestsSimulation && !hasDeterministicModel(action.concept)) {
+    return { ...action, action_type: 'unsupported', parameters: null, delta: null, conceptParameters: undefined, conceptDelta: null };
+  }
+  if ((action.action_type === 'create_simulation' || action.action_type === 'modify_parameter') && action.concept !== 'projectile_motion') {
+    return { ...action, action_type: 'unsupported', parameters: null, delta: null };
+  }
+  return action;
 }
 
 export async function generateTutorResponse(
@@ -506,13 +489,17 @@ export async function generateTutorResponse(
       const generated = await generateWithNvidia(input, nvidiaKey);
       const parsed = JSON.parse(stripCodeFences(generated.raw)) as { explanation?: unknown };
       const replyText = typeof parsed.explanation === 'string' && parsed.explanation.trim() ? parsed.explanation.trim() : generated.action.spoken_reply;
-      return { action: generated.action, replyText, drawingFrames: lessonFrames(parsed, replyText, input.transcript), audioBase64: null, audioMime: null, source: 'nvidia', model: generated.model };
+      const drawingFrames = lessonFrames(parsed);
+      return ensureConceptualScene(input, {
+        action: generated.action, replyText, drawingFrames, chalkScriptSegments: lessonSegments(parsed, drawingFrames), audioBase64: null, audioMime: null, source: 'nvidia', model: generated.model,
+      });
     } catch (error) {
       console.warn('[chalktalk] NVIDIA LLM failed:', error instanceof Error ? error.message : 'unknown error');
     }
   }
   if (!key) {
     const action = fallbackAction(input);
+    const drawingFrames = generateFallbackDrawingFrames(action);
     return {
       action,
       replyText: action.spoken_reply,
@@ -520,7 +507,8 @@ export async function generateTutorResponse(
       audioMime: null,
       source: 'local_fallback',
       model: 'local_fallback',
-      drawingFrames: lessonFrames({}, action.spoken_reply),
+      drawingFrames,
+      chalkScriptSegments: lessonSegments(null, drawingFrames),
     };
   }
 
@@ -542,7 +530,7 @@ export async function generateTutorResponse(
   };
 
   let rawJsonText = '';
-  let usedModel = GEMINI_LLM_MODEL;
+  let usedModel: string = GEMINI_LLM_MODEL;
 
   for (const model of [GEMINI_LLM_MODEL, GEMINI_LLM_FALLBACK_MODEL]) {
     if ((geminiRateLimitUntil.get(model) ?? 0) > Date.now()) continue;
@@ -561,7 +549,7 @@ export async function generateTutorResponse(
       if (!response.ok) {
         console.warn(`[chalktalk] Gemini LLM ${model} returned ${response.status}`);
         if (response.status === 429) geminiRateLimitUntil.set(model, Date.now() + 60_000);
-        if (shouldRetryOrFallback(response.status)) continue;
+        if (shouldRetryProviderError({ status: response.status })) continue;
         continue;
       }
       const data = (await response.json()) as {
@@ -587,7 +575,10 @@ export async function generateTutorResponse(
       const generated = await generateWithNvidia(input, nvidiaKey);
       const parsed = JSON.parse(stripCodeFences(generated.raw)) as { explanation?: unknown };
       const replyText = typeof parsed.explanation === 'string' && parsed.explanation.trim() ? parsed.explanation.trim() : generated.action.spoken_reply;
-      return { action: generated.action, replyText, drawingFrames: lessonFrames(parsed, replyText, input.transcript), audioBase64: null, audioMime: null, source: 'nvidia', model: generated.model };
+      const drawingFrames = lessonFrames(parsed);
+      return ensureConceptualScene(input, {
+        action: generated.action, replyText, drawingFrames, chalkScriptSegments: lessonSegments(parsed, drawingFrames), audioBase64: null, audioMime: null, source: 'nvidia', model: generated.model,
+      });
     } catch (error) {
       console.warn('[chalktalk] NVIDIA fallback failed:', error instanceof Error ? error.message : 'unknown error');
     }
@@ -595,6 +586,7 @@ export async function generateTutorResponse(
 
   if (!rawJsonText) {
     const action = fallbackAction(input);
+    const drawingFrames = generateFallbackDrawingFrames(action);
     return {
       action,
       replyText: action.spoken_reply,
@@ -602,11 +594,12 @@ export async function generateTutorResponse(
       audioMime: null,
       source: 'local_fallback',
       model: 'local_fallback',
-      drawingFrames: lessonFrames({}, action.spoken_reply, input.transcript),
+      drawingFrames,
+      chalkScriptSegments: lessonSegments(null, drawingFrames),
     };
   }
 
-  const action = parseStructuredAction(rawJsonText, input.learningLevel);
+  const action = normalizeSimulationAction(parseStructuredAction(rawJsonText, input.learningLevel));
   let explanation: string | null = null;
   try {
     const parsedObj = JSON.parse(stripCodeFences(rawJsonText)) as { explanation?: unknown };
@@ -624,15 +617,50 @@ export async function generateTutorResponse(
       ? explanation
       : action.spoken_reply;
 
-  return {
+  const drawingFrames = lessonFrames(rawJsonText);
+  return ensureConceptualScene(input, {
     action,
     replyText,
     audioBase64: null,
     audioMime: null,
     source: 'gemini',
     model: usedModel,
-    drawingFrames: lessonFrames(rawJsonText, replyText, input.transcript),
-  };
+    drawingFrames,
+    chalkScriptSegments: lessonSegments(rawJsonText, drawingFrames),
+  });
+}
+
+function ensureConceptualScene(input: RespondRequestInput, result: RespondResult): RespondResult {
+  if (result.action.action_type !== 'unsupported') return result;
+  const requested = detectExplicitTopic(input.transcript);
+  const returned = detectExplicitTopic(result.action.concept) ?? result.action.concept;
+  const safeResult = requested && returned !== requested
+    ? {
+        ...result,
+        action: { ...result.action, concept: requested, spoken_reply: 'Please try that topic again.' },
+        replyText: 'I could not produce a reliable explanation for that topic. Please try again.',
+        drawingFrames: [],
+        chalkScriptSegments: [],
+      }
+    : result;
+  const hasRenderableObject = safeResult.chalkScriptSegments.some((segment) =>
+    segment.actions.some((action) => action.type === 'object.create') &&
+    canApplySegment(new SceneGraph(), segment.actions)
+  );
+  if (hasRenderableObject) return safeResult;
+  // A failed visual plan is visible to the student; never invent unrelated shapes.
+  const chalkScriptSegments = normalizeDrawingPayload([{
+    id: 'diagram-unavailable',
+    actions: [
+      { type: 'board.clear' },
+      { type: 'object.create', object: {
+        id: 'diagram-error', kind: 'text',
+        geometry: { text: 'Diagram unavailable for this explanation.', fontSize: 26 },
+        position: { x: 100, y: 220 }, style: { stroke: '#0f172a' },
+      } },
+    ],
+  }]);
+  return { ...safeResult, drawingFrames: [], chalkScriptSegments };
 }
 
 function fallbackAction(input: RespondRequestInput): StructuredAction {
