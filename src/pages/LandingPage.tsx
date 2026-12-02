@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { navigate } from '../App';
 import type { LanguagePreference } from '../contracts/chalktalk';
 import { AppHeader } from '../components/AppHeader';
 import { InteractiveLessonPreview } from '../components/landing/InteractiveLessonPreview';
@@ -91,6 +92,9 @@ export default function LandingPage({ onStart }: LandingPageProps) {
               onClick={() => onStart(undefined, preferredLanguage)}
             >
               Start Learning
+            </button>
+            <button type="button" className="btn" onClick={() => navigate('/video')}>
+              Watch Video Demo
             </button>
           </>
         }

@@ -1,7 +1,7 @@
 # ChalkTalk — Deep Research Report
 
 > [!NOTE]
-> This report synthesizes market, pedagogical, and technical research for **ChalkTalk** based on the vision in [idea.md](file:///c:/Users/Sid/ChalkTalk/idea.md) and the prototype specification in [prompt.md](file:///c:/Users/Sid/ChalkTalk/prompt.md).
+> This report synthesizes market, pedagogical, and technical research for **ChalkTalk** based on the vision in [idea.md](idea.md) and the prototype specification in [prompt.md](prompt.md).
 
 ---
 
@@ -41,7 +41,7 @@ Research across Indian EdTech, Physics Education Research (PER), and Indic Speec
 ## 3. Curriculum Alignment & Physics Education Research (PER)
 
 ### 3.1 NCERT/CBSE Spiral Progression (Classes 4–12)
-Your prototype in [prompt.md](file:///c:/Users/Sid/ChalkTalk/prompt.md) targets **Classes 4–12** with one projectile-motion experience. Mapping this against NCERT reveals why the two-tier learning-level selector (`4–7` vs. `8–12`) is critical—and where framing matters:
+Your prototype in [prompt.md](prompt.md) targets **Classes 4–12** with one projectile-motion experience. Mapping this against NCERT reveals why the two-tier learning-level selector (`4–7` vs. `8–12`) is critical—and where framing matters:
 
 | NCERT Stage | Grades | Motion & Force Concepts Covered | How Projectile Simulation Should Adapt |
 | :--- | :--- | :--- | :--- |
@@ -51,14 +51,14 @@ Your prototype in [prompt.md](file:///c:/Users/Sid/ChalkTalk/prompt.md) targets 
 | **Senior Secondary** | 11–12 | Vectors, 2D parabolic trajectory, $R = \frac{u^2\sin 2\theta}{g}$, $H = \frac{u^2\sin^2\theta}{2g}$, $T = \frac{2u\sin\theta}{g}$ | **Full quantitative mode:** Show exact metrics, parameter deltas, velocity components, and causal proportional reasoning (*why half $g$ doubles $H$ and $R$*). |
 
 > [!TIP]
-> In [prompt.md](file:///c:/Users/Sid/ChalkTalk/prompt.md#L9), the sample response *"45 degrees par launch kiya. Range 40.8 metres hai."* works well for **Classes 8–12**. For **Classes 4–7**, ensure the spoken response also adapts to qualitative language (e.g., *"45 degree par ball launch ki. Dekho kitni door gayi!"*) rather than speaking `"Range 40.8 metres"`.
+> In [prompt.md](prompt.md#L9), the sample response *"45 degrees par launch kiya. Range 40.8 metres hai."* works well for **Classes 8–12**. For **Classes 4–7**, ensure the spoken response also adapts to qualitative language (e.g., *"45 degree par ball launch ki. Dekho kitni door gayi!"*) rather than speaking `"Range 40.8 metres"`.
 
 ### 3.2 Documented Student Misconceptions in Projectile Motion
 Physics Education Research (PER) identifies four persistent, pre-Newtonian misconceptions that students hold *even when they can plug numbers into formulas*:
 
 1. **Impetus / "Force Wears Off":** Belief that the hand imparts a horizontal "force" carried by the ball; once that force runs out, gravity takes over and the ball drops.
 2. **Zero Acceleration at Maximum Height:** Conflating instantaneous vertical velocity ($v_y = 0$) at the peak with zero acceleration ($a_y = 0$), forgetting gravity pulls continuously.
-3. **Mass Affects Fall / Gravity Confusion:** Thinking heavier or lighter objects fall differently under ideal gravity (directly reflected in [prompt.md](file:///c:/Users/Sid/ChalkTalk/prompt.md#L13)'s misconception example: *"Ball halki ho gayi"*).
+3. **Mass Affects Fall / Gravity Confusion:** Thinking heavier or lighter objects fall differently under ideal gravity (directly reflected in [prompt.md](prompt.md#L13)'s misconception example: *"Ball halki ho gayi"*).
 4. **Coupled Horizontal/Vertical Motion:** Believing faster horizontal speed delays how quickly a projectile falls toward the ground.
 
 ### 3.3 Designing the Socratic Evaluator for Hinglish
@@ -94,7 +94,7 @@ The native browser `SpeechRecognition` API forces a single BCP-47 locale (`recog
 
 ## 5. Recommended System Architecture
 
-To satisfy [prompt.md](file:///c:/Users/Sid/ChalkTalk/prompt.md)—deterministic physics, visible transcript, short spoken responses (<10 words), ambiguity clarification without silent guessing, and interruption support—use a **Decoupled AI-Control + Deterministic Physics Engine** architecture:
+To satisfy [prompt.md](prompt.md)—deterministic physics, visible transcript, short spoken responses (<10 words), ambiguity clarification without silent guessing, and interruption support—use a **Decoupled AI-Control + Deterministic Physics Engine** architecture:
 
 ```mermaid
 flowchart LR
@@ -144,8 +144,8 @@ flowchart LR
 
 | Risk | Impact | Mitigation |
 | :--- | :--- | :--- |
-| **Subject sprawl in [idea.md](file:///c:/Users/Sid/ChalkTalk/idea.md)** (plate tectonics, biology, chemistry, physics) | Dilutes deterministic engine credibility; impossible to generalize arbitrarily | Reframe vision around **modular curriculum-aligned simulation engines** (Projectile Motion -> Optics -> Circuits -> Geometry), rather than arbitrary open-ended generation. |
-| **Corrupted text in [idea.md](file:///c:/Users/Sid/ChalkTalk/idea.md#L3)** (*"text and text banking services that lead to irregular problems"*) | Weakens pitch/documentation clarity | Clean up line 3 to reference *question banks / exam-focused memorization*. |
+| **Subject sprawl in [idea.md](idea.md)** (plate tectonics, biology, chemistry, physics) | Dilutes deterministic engine credibility; impossible to generalize arbitrarily | Reframe vision around **modular curriculum-aligned simulation engines** (Projectile Motion -> Optics -> Circuits -> Geometry), rather than arbitrary open-ended generation. |
+| **Corrupted text in [idea.md](idea.md#L3)** (*"text and text banking services that lead to irregular problems"*) | Weakens pitch/documentation clarity | Clean up line 3 to reference *question banks / exam-focused memorization*. |
 | **Noisy Indian study environments** | False ASR triggers or social awkwardness speaking aloud | Support **tap-to-talk + visible live transcript + instant inline edit/typed fallback** alongside voice. |
 | **API cost & browser key exposure** in an SPA | Exposing Gemini/Sarvam API keys in client-side JS creates security risk | Route speech/LLM calls through a lightweight stateless backend proxy (e.g., Next.js API route / Cloudflare Worker / FastAPI) that strips PII and holds secrets. |
 | **Class 4–7 vs. 8–12 mismatch** | Numeric formulas overwhelm Class 4–7; vague labels frustrate Class 11–12 | Enforce strict dual-mode formatting across **canvas labels, data panel, spoken captions, and Socratic prompts**. |

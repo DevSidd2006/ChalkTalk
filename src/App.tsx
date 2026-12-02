@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { LanguagePreference } from './contracts/chalktalk';
 import LandingPage from './pages/LandingPage';
 import LessonPage from './pages/LessonPage';
+import VideoDemoPage from './pages/VideoDemoPage';
 
 export function navigate(to: string) {
   window.history.pushState({}, '', to);
@@ -25,6 +26,10 @@ export default function App() {
     setLaunchConfig({ prompt, language });
     navigate('/app');
   };
+
+  if (path === '/video' || path === '/demo') {
+    return <VideoDemoPage />;
+  }
 
   return path === '/' ? (
     <LandingPage onStart={handleStart} />
