@@ -4,20 +4,20 @@ import type {
   PendingClarification,
   ProjectileParams,
   StructuredAction,
-} from '../contracts/chalktalk.ts';
-import { runLocalFallback } from '../nlu/localFallback.ts';
-import { parseStructuredAction, stripCodeFences } from '../nlu/parser.ts';
-import type { DrawingFrame, DrawingAction } from '../canvas/DrawingTypes.ts';
-import { sanitizeDrawingFrames } from '../canvas/drawingValidation.ts';
-import { curriculumContext } from '../teacher/curriculum.ts';
-import { buildLessonPlan, detectExplicitTopic, hasDeterministicModel } from '../teacher/orchestrator.ts';
-import { PROVIDER_MODELS } from '../config/providers.ts';
-import { shouldRetryProviderError } from './providerErrors.ts';
-import { generateFallbackDrawingFrames } from '../services/aiTutorService.ts';
-import { normalizeDrawingPayload } from '../services/chalkScriptAdapter.ts';
-import type { ChalkScriptSegment } from '../contracts/chalkScript.ts';
-import { canApplySegment } from '../scene/segmentValidation.ts';
-import { SceneGraph } from '../scene/sceneGraph.ts';
+} from '../contracts/chalktalk';
+import { runLocalFallback } from '../nlu/localFallback';
+import { parseStructuredAction, stripCodeFences } from '../nlu/parser';
+import type { DrawingFrame, DrawingAction } from '../canvas/DrawingTypes';
+import { sanitizeDrawingFrames } from '../canvas/drawingValidation';
+import { curriculumContext } from '../teacher/curriculum';
+import { buildLessonPlan, detectExplicitTopic, hasDeterministicModel } from '../teacher/orchestrator';
+import { PROVIDER_MODELS } from '../config/providers';
+import { shouldRetryProviderError } from './providerErrors';
+import { generateFallbackDrawingFrames } from '../services/aiTutorService';
+import { normalizeDrawingPayload } from '../services/chalkScriptAdapter';
+import type { ChalkScriptSegment } from '../contracts/chalkScript';
+import { canApplySegment } from '../scene/segmentValidation';
+import { SceneGraph } from '../scene/sceneGraph';
 
 export const GEMINI_LLM_MODEL = PROVIDER_MODELS.gemini.llmPrimary;
 export const GEMINI_LLM_FALLBACK_MODEL = PROVIDER_MODELS.gemini.llmFallback;

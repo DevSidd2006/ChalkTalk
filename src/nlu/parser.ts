@@ -7,8 +7,8 @@ import type {
   SocraticBucket,
   SocraticResult,
   StructuredAction,
-} from '../contracts/chalktalk.ts';
-import { validateChalkScriptAction, type ChalkScriptAction } from '../contracts/chalkScript.ts';
+} from '../contracts/chalktalk';
+import { validateChalkScriptAction, type ChalkScriptAction } from '../contracts/chalkScript';
 
 const VALID_ACTIONS: ReadonlySet<ActionType> = new Set([
   'create_simulation',

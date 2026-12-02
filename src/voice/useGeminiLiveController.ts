@@ -7,8 +7,8 @@ import type {
   ProjectileParams,
   StructuredAction,
   VoiceController,
-} from '../contracts/chalktalk.ts';
-import { runLocalFallback } from '../nlu/localFallback.ts';
+} from '../contracts/chalktalk';
+import { runLocalFallback } from '../nlu/localFallback';
 
 interface UseVoiceControllerOptions {
   learningLevel: LearningLevel;
