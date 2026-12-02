@@ -1,4 +1,4 @@
-import type { PendingClarification, ProjectileParams } from '../contracts/chalktalk';
+import type { PendingClarification, ProjectileParams } from '../contracts/chalktalk.js';
 
 const CLARIFICATION_FIELDS = new Set<PendingClarification['field']>([
   'speed_mps',

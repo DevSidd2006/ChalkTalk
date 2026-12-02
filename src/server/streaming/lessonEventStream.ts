@@ -2,7 +2,7 @@ import {
   LESSON_EVENT_VERSION,
   validateLessonEvent,
   type LessonEvent,
-} from '../../contracts/lessonEvents';
+} from '../../contracts/lessonEvents.js';
 
 export interface StreamDiagnostic {
   code: 'invalid_event' | 'wrong_turn' | 'duplicate_event' | 'out_of_order' | 'buffer_overflow' | 'malformed_sse';

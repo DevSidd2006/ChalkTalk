@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { ProjectileParams } from '../../contracts/chalktalk.ts';
-import { runLocalFallback } from '../localFallback.ts';
-import { enforceShortReply, parseStructuredAction } from '../parser.ts';
+import type { ProjectileParams } from '../../contracts/chalktalk.js';
+import { runLocalFallback } from '../localFallback.js';
+import { enforceShortReply, parseStructuredAction } from '../parser.js';
 
 const BASELINE_PARAMS: ProjectileParams = {
   speed_mps: 20,

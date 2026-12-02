@@ -1,5 +1,5 @@
-import type { ChalkScriptAction } from '../contracts/chalkScript';
-import { SceneGraph } from './sceneGraph';
+import type { ChalkScriptAction } from '../contracts/chalkScript.js';
+import { SceneGraph } from './sceneGraph.js';
 
 /** Checks structural and object-reference validity without mutating the live graph. */
 export function canApplySegment(graph: SceneGraph, actions: ChalkScriptAction[]): boolean {

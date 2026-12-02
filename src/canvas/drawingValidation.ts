@@ -1,4 +1,4 @@
-import type { DrawingAction, DrawingFrame } from './DrawingTypes';
+import type { DrawingAction, DrawingFrame } from './DrawingTypes.js';
 
 const ALLOWED_COLORS = new Set([
   'black', 'grey', 'light-violet', 'violet', 'blue', 'light-blue', 'yellow',

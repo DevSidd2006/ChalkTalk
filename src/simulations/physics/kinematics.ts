@@ -1,4 +1,4 @@
-import type { ConceptEngine, SimParams, SimResult, SimDelta, LearningLevel, LanguagePreference } from '../types';
+import type { ConceptEngine, SimParams, SimResult, SimDelta, LearningLevel, LanguagePreference } from '../types.js';
 
 function numberParam(params: SimParams, key: string, fallback: number): number {
   const value = Number(params[key] ?? fallback);

@@ -1,6 +1,6 @@
 export type LearningLevel = '4_7' | '8_12';
 export type LanguagePreference = 'hinglish' | 'hi' | 'en';
-import type { ChalkScriptAction } from './chalkScript';
+import type { ChalkScriptAction } from './chalkScript.js';
 
 export type MicState =
   | 'Idle'

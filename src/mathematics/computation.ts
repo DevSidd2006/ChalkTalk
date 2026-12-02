@@ -1,4 +1,4 @@
-import { compileExpression } from './expression';
+import { compileExpression } from './expression.js';
 
 function finite(value: number, name: string): number {
   if (!Number.isFinite(value)) throw new Error(`${name} must be finite`);

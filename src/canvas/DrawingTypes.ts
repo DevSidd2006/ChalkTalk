@@ -6,7 +6,7 @@
  * replicating a teacher drawing on a chalkboard while explaining.
  */
 
-import type { ChalkScriptSegment } from '../contracts/chalkScript';
+import type { ChalkScriptSegment } from '../contracts/chalkScript.js';
 
 export type DrawingActionType =
   | 'drawArrow'

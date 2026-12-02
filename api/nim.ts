@@ -9,7 +9,7 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { applyApiHeaders } from '../src/server/cors';
+import { applyApiHeaders } from '../src/server/cors.js';
 
 const NIM_BASE = 'https://integrate.api.nvidia.com/v1/chat/completions';
 

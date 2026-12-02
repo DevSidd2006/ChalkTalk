@@ -1,11 +1,11 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import type { LanguagePreference, LearningLevel } from '../src/contracts/chalktalk';
-import { applyApiHeaders } from '../src/server/cors';
-import { generateTutorResponse } from '../src/server/geminiVoice';
-import { enforceRateLimit } from '../src/server/rateLimit';
-import { makeLessonEvent } from '../src/server/streaming/lessonEventStream';
-import type { LessonEvent } from '../src/contracts/lessonEvents';
-import { parsePendingClarification, parseProjectileParams } from '../src/server/requestValidation';
+import type { LanguagePreference, LearningLevel } from '../src/contracts/chalktalk.js';
+import { applyApiHeaders } from '../src/server/cors.js';
+import { generateTutorResponse } from '../src/server/geminiVoice.js';
+import { enforceRateLimit } from '../src/server/rateLimit.js';
+import { makeLessonEvent } from '../src/server/streaming/lessonEventStream.js';
+import type { LessonEvent } from '../src/contracts/lessonEvents.js';
+import { parsePendingClarification, parseProjectileParams } from '../src/server/requestValidation.js';
 
 type StreamResponse = VercelResponse & { write: (chunk: string) => void };
 

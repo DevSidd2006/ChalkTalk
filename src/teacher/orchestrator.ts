@@ -1,4 +1,4 @@
-import { findCurriculumTopic, type CurriculumSubject } from './curriculum';
+import { findCurriculumTopic, type CurriculumSubject } from './curriculum.js';
 
 export type TeachingIntent =
   | 'explain_concept'

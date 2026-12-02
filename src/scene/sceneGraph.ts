@@ -12,8 +12,8 @@ import type {
   ChalkScriptAction,
   ObjectId,
   PrimitiveObject,
-} from '../contracts/chalkScript';
-import { validateChalkScriptAction } from '../contracts/chalkScript';
+} from '../contracts/chalkScript.js';
+import { validateChalkScriptAction } from '../contracts/chalkScript.js';
 
 export interface SceneSnapshot {
   revision: BoardRevision;

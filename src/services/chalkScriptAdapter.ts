@@ -7,14 +7,14 @@
  * unchanged while /api/respond migrates to emitting ChalkScript natively.
  */
 
-import type { DrawingAction, DrawingFrame } from '../canvas/DrawingTypes';
+import type { DrawingAction, DrawingFrame } from '../canvas/DrawingTypes.js';
 import type {
   ChalkScriptAction,
   ChalkScriptSegment,
   ObjectId,
   PrimitiveObject,
-} from '../contracts/chalkScript';
-import { validateChalkScriptAction } from '../contracts/chalkScript';
+} from '../contracts/chalkScript.js';
+import { validateChalkScriptAction } from '../contracts/chalkScript.js';
 
 let counter = 0;
 function nextId(prefix: string): ObjectId {

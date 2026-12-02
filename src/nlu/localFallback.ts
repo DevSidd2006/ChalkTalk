@@ -4,8 +4,8 @@ import type {
   PendingClarification,
   ProjectileParams,
   StructuredAction,
-} from '../contracts/chalktalk';
-import { enforceShortReply } from './parser';
+} from '../contracts/chalktalk.js';
+import { enforceShortReply } from './parser.js';
 
 export interface LocalNluInput {
   transcript: string;

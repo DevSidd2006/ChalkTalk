@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import type { LanguagePreference } from '../src/contracts/chalktalk';
-import { applyApiHeaders } from '../src/server/cors';
-import { transcribeAudioWithFallback } from '../src/server/geminiVoice';
-import { enforceRateLimit } from '../src/server/rateLimit';
+import type { LanguagePreference } from '../src/contracts/chalktalk.js';
+import { applyApiHeaders } from '../src/server/cors.js';
+import { transcribeAudioWithFallback } from '../src/server/geminiVoice.js';
+import { enforceRateLimit } from '../src/server/rateLimit.js';
 
 function parseLanguage(raw: unknown): LanguagePreference {
   if (raw === 'hi') return 'hi';

@@ -20,18 +20,18 @@ import type {
   StructuredAction,
   ProjectileParams,
   PendingClarification,
-} from '../contracts/chalktalk';
-import type { DrawingFrame, LessonVisualSegment } from '../canvas/DrawingTypes';
-import type { ChalkScriptSegment } from '../contracts/chalkScript';
-import { sanitizeDrawingFrames } from '../canvas/drawingValidation';
-import { normalizeDrawingPayload } from './chalkScriptAdapter';
-import { parseStructuredAction } from '../nlu/parser';
-import { enforceShortReply } from '../nlu/parser';
-import { PROVIDER_MODELS } from '../config/providers';
-import { LessonEventSseParser } from '../server/streaming/lessonEventStream';
-import { freeFallEngine, uniformMotionEngine, waveEngine } from '../simulations/physics/kinematics';
-import { evaluateExpression, plotExpressionSeries } from '../mathematics/expression';
-import { integrateExpression } from '../mathematics/computation';
+} from '../contracts/chalktalk.js';
+import type { DrawingFrame, LessonVisualSegment } from '../canvas/DrawingTypes.js';
+import type { ChalkScriptSegment } from '../contracts/chalkScript.js';
+import { sanitizeDrawingFrames } from '../canvas/drawingValidation.js';
+import { normalizeDrawingPayload } from './chalkScriptAdapter.js';
+import { parseStructuredAction } from '../nlu/parser.js';
+import { enforceShortReply } from '../nlu/parser.js';
+import { PROVIDER_MODELS } from '../config/providers.js';
+import { LessonEventSseParser } from '../server/streaming/lessonEventStream.js';
+import { freeFallEngine, uniformMotionEngine, waveEngine } from '../simulations/physics/kinematics.js';
+import { evaluateExpression, plotExpressionSeries } from '../mathematics/expression.js';
+import { integrateExpression } from '../mathematics/computation.js';
 
 export interface AITutorInput {
   transcript: string;
@@ -59,7 +59,7 @@ export interface AITutorResult {
 }
 
 async function runLocalFallbackFor(input: AITutorInput): Promise<StructuredAction> {
-  const { runLocalFallback } = await import('../nlu/localFallback');
+  const { runLocalFallback } = await import('../nlu/localFallback.js');
   return runLocalFallback({
     transcript: input.transcript,
     learningLevel: input.learningLevel,

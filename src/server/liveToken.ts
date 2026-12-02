@@ -1,4 +1,4 @@
-import { PROVIDER_MODELS } from '../config/providers';
+import { PROVIDER_MODELS } from '../config/providers.js';
 
 export const LIVE_MODEL = PROVIDER_MODELS.gemini.live;
 

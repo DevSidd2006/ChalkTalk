@@ -1,4 +1,4 @@
-import type { ChalkScriptAction, ChalkScriptSegment } from '../contracts/chalkScript';
+import type { ChalkScriptAction, ChalkScriptSegment } from '../contracts/chalkScript.js';
 
 /** Reconstructs the bounded visible-ID set used for contextual tutor follow-ups. */
 export function visibleObjectIds(segments: ChalkScriptSegment[], max = 100): string[] {
