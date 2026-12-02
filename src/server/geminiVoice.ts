@@ -487,12 +487,19 @@ export async function generateTutorResponse(
   if (!key && nvidiaKey) {
     try {
       const generated = await generateWithNvidia(input, nvidiaKey);
-      const parsed = JSON.parse(stripCodeFences(generated.raw)) as { explanation?: unknown };
-      const replyText = typeof parsed.explanation === 'string' && parsed.explanation.trim() ? parsed.explanation.trim() : generated.action.spoken_reply;
-      const drawingFrames = lessonFrames(parsed);
-      return ensureConceptualScene(input, {
-        action: generated.action, replyText, drawingFrames, chalkScriptSegments: lessonSegments(parsed, drawingFrames), audioBase64: null, audioMime: null, source: 'nvidia', model: generated.model,
-      });
+      let parsed: { explanation?: unknown } | null = null;
+      try {
+        parsed = JSON.parse(stripCodeFences(generated.raw)) as { explanation?: unknown };
+      } catch {
+        // NVIDIA returned non-JSON; fall through to the fallback path below
+      }
+      if (parsed) {
+        const replyText = typeof parsed.explanation === 'string' && parsed.explanation.trim() ? parsed.explanation.trim() : generated.action.spoken_reply;
+        const drawingFrames = lessonFrames(parsed);
+        return ensureConceptualScene(input, {
+          action: generated.action, replyText, drawingFrames, chalkScriptSegments: lessonSegments(parsed, drawingFrames), audioBase64: null, audioMime: null, source: 'nvidia', model: generated.model,
+        });
+      }
     } catch (error) {
       console.warn('[chalktalk] NVIDIA LLM failed:', error instanceof Error ? error.message : 'unknown error');
     }
