@@ -10,10 +10,10 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import type { LanguagePreference } from '../src/contracts/chalktalk.ts';
-import { applyApiHeaders } from '../src/server/cors.ts';
-import { synthesizeSpeechWithGemini } from '../src/server/geminiVoice.ts';
-import { enforceRateLimit } from '../src/server/rateLimit.ts';
+import type { LanguagePreference } from '../src/contracts/chalktalk';
+import { applyApiHeaders } from '../src/server/cors';
+import { synthesizeSpeechWithGemini } from '../src/server/geminiVoice';
+import { enforceRateLimit } from '../src/server/rateLimit';
 
 const FISH_TTS_URL = 'https://api.fish.audio/v1/tts';
 const SARVAM_TTS_URL = 'https://api.sarvam.ai/text-to-speech';

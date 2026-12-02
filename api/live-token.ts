@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { applyApiHeaders } from '../src/server/cors.ts';
-import { mintLiveToken } from '../src/server/liveToken.ts';
+import { applyApiHeaders } from '../src/server/cors';
+import { mintLiveToken } from '../src/server/liveToken';
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   if (!applyApiHeaders(req, res)) return;
