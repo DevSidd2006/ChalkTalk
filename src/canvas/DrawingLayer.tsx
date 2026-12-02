@@ -9,6 +9,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import type { DrawingAction, DrawingSession } from './DrawingTypes';
 import { sanitizeDrawingFrames } from './drawingValidation';
+import { sanitizeSvgMarkup } from './svgSanitizer';
 
 const DEFAULT_COLOR = '#fbbf24'; // chalk amber
 const DEFAULT_LINE_WIDTH = 3;
@@ -33,6 +34,7 @@ export function DrawingLayer({
   const actionIndexRef = useRef(0);
   const isAnimatingRef = useRef(false);
   const activeSessionIdRef = useRef<string | null>(null);
+  const svgRef = useRef<HTMLDivElement>(null);
   const [activeSvg, setActiveSvg] = useState<string | null>(null);
   const [drawnElements, setDrawnElements] = useState<Array<{
     id: string;
@@ -114,7 +116,10 @@ export function DrawingLayer({
         }
 
         if (currentFrame.svgMarkup) {
-          setActiveSvg(currentFrame.svgMarkup);
+          const sanitized = sanitizeSvgMarkup(currentFrame.svgMarkup);
+          if (sanitized) {
+            setActiveSvg(sanitized);
+          }
         }
 
         while (actionIndexRef.current < currentFrame.actions.length) {
@@ -180,9 +185,18 @@ export function DrawingLayer({
     };
   }, []);
 
+  useEffect(() => {
+    if (!svgRef.current) return;
+    svgRef.current.innerHTML = activeSvg ?? '';
+    return () => {
+      if (svgRef.current) svgRef.current.innerHTML = '';
+    };
+  }, [activeSvg]);
+
   if (activeSvg) {
     return (
       <div
+        ref={svgRef}
         className="drawing-overlay svg-diagram-layer"
         style={{
           position: 'absolute',
@@ -196,7 +210,6 @@ export function DrawingLayer({
           justifyContent: 'center',
           padding: '8px',
         }}
-        dangerouslySetInnerHTML={{ __html: activeSvg }}
       />
     );
   }
